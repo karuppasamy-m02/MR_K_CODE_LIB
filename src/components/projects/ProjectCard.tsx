@@ -4,7 +4,8 @@
 // =========================================================================
 
 import React from 'react';
-import { Star, GitFork, Eye, Download, Code, Bookmark, Check } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Star, GitFork, Eye, Download, Code, Bookmark, Check, Play, Sliders } from 'lucide-react';
 import { ProjectRecord } from '../../types';
 import { downloadProjectAsZip } from '../../utils/zipExporter';
 
@@ -21,6 +22,8 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onToggleFavorite,
   onOpenDetails,
 }) => {
+  const navigate = useNavigate();
+
   const getDifficultyColor = (diff: string) => {
     switch (diff) {
       case 'Beginner':
@@ -112,6 +115,20 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {((project as any).isPreviewReady || (project as any).previewHtml) && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/projects/${project.id}`);
+              }}
+              className="p-1.5 bg-indigo-600/10 hover:bg-indigo-600 border border-indigo-500/20 text-indigo-400 hover:text-white rounded-md transition-colors flex items-center gap-1 text-[11px] font-mono"
+              title="Open Live Preview & Studio"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              <span className="hidden sm:inline">Preview</span>
+            </button>
+          )}
+
           <div className="flex items-center gap-1 text-[11px] font-mono text-slate-400">
             <Star className="w-3 h-3 text-amber-400/80 fill-amber-400/20" />
             <span>{project.stars}</span>

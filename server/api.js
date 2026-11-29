@@ -451,6 +451,81 @@ router.get('/projects/:id/files', (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
+// 4b. GET /api/v1/projects/:id/preview - Retrieve isolated HTML preview runtime
+// -----------------------------------------------------------------------------
+router.get('/projects/:id/preview', (req, res) => {
+  const start = performance.now();
+  const id = req.params.id;
+
+  const project = db.prepare('SELECT id, title, preview_html, is_preview_ready FROM projects WHERE id = ? OR slug = ?').get(id, id);
+  if (!project) {
+    const durationMs = Math.round(performance.now() - start);
+    logRequest(req, res, 404, durationMs);
+    return res.status(404).json({ success: false, error: 'Project not found' });
+  }
+
+  let html = project.preview_html;
+  if (!html) {
+    const file = db.prepare('SELECT content FROM project_files WHERE project_id = ? AND (path LIKE "%.html" OR name LIKE "%.html") LIMIT 1').get(project.id);
+    html = file ? file.content : '<html><body><p>Preview not available for this project runtime.</p></body></html>';
+  }
+
+  const durationMs = Math.round(performance.now() - start);
+  logRequest(req, res, 200, durationMs);
+
+  if (req.query.format === 'json') {
+    return res.json({
+      success: true,
+      project_id: project.id,
+      title: project.title,
+      is_preview_ready: Boolean(project.is_preview_ready),
+      preview_html: html,
+    });
+  }
+
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+});
+
+// -----------------------------------------------------------------------------
+// 4c. GET /api/v1/projects/:id/customization-schema - Retrieve Studio configuration schema
+// -----------------------------------------------------------------------------
+router.get('/projects/:id/customization-schema', (req, res) => {
+  const start = performance.now();
+  const id = req.params.id;
+
+  const project = db.prepare('SELECT id, title, customization_schema, is_customizable FROM projects WHERE id = ? OR slug = ?').get(id, id);
+  if (!project) {
+    const durationMs = Math.round(performance.now() - start);
+    logRequest(req, res, 404, durationMs);
+    return res.status(404).json({ success: false, error: 'Project not found' });
+  }
+
+  let schema = null;
+  try {
+    schema = project.customization_schema ? JSON.parse(project.customization_schema) : null;
+  } catch {
+    schema = null;
+  }
+
+  const durationMs = Math.round(performance.now() - start);
+  logRequest(req, res, 200, durationMs);
+
+  res.json({
+    success: true,
+    project_id: project.id,
+    title: project.title,
+    is_customizable: Boolean(project.is_customizable),
+    schema: schema || {
+      supportedModifications: [
+        { key: 'primaryColor', label: 'Primary Accent Color', type: 'color', defaultValue: '#6366F1' },
+        { key: 'borderRadius', label: 'Border Radius', type: 'range', min: 0, max: 24, defaultValue: 12 },
+      ]
+    },
+  });
+});
+
+// -----------------------------------------------------------------------------
 // 5. GET /api/v1/projects/:id/download - Stream native ZIP archive
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/download', async (req, res) => {

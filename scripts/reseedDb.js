@@ -1,5 +1,5 @@
 // scripts/reseedDb.js
-// Seeds all 1,449 projects into SQLite database
+// Seeds all 1,540 projects including 540 Web Development 2.0 projects into SQLite
 
 import fs from 'fs';
 import path from 'path';
@@ -20,13 +20,15 @@ const insertProjectStmt = db.prepare(`
     language, language_id, framework, design_style, color_theme,
     difficulty, description, full_description, folder_structure,
     readme, stars, forks, views, dependencies, installation, execution,
-    tags, keywords, author_name, author_role, created_at, updated_at
+    tags, keywords, preview_html, customization_schema, is_preview_ready, is_customizable,
+    author_name, author_role, created_at, updated_at
   ) VALUES (
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?,
+    ?, ?, ?, ?
   )
 `);
 
@@ -64,6 +66,10 @@ for (const p of projects) {
     JSON.stringify(p.execution || []),
     JSON.stringify(p.tags || []),
     JSON.stringify(p.keywords || []),
+    p.previewHtml || '',
+    p.customizationSchema ? JSON.stringify(p.customizationSchema) : '',
+    p.isPreviewReady ? 1 : 0,
+    p.isCustomizable ? 1 : 0,
     p.author?.name || 'MR K Web Team',
     p.author?.role || 'Core Maintainer',
     p.createdAt || new Date().toISOString(),
