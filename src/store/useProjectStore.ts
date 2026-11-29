@@ -1,6 +1,6 @@
 // =========================================================================
 // Projects Store (Zustand)
-// Manages 500+ project browsing, filters, search, sorting, and favorites
+// Manages 1,000+ project browsing, multi-filtering, search, sorting, and favorites
 // =========================================================================
 
 import { create } from 'zustand';
@@ -15,6 +15,8 @@ interface ProjectState {
   selectedCategory: string;
   selectedLanguage: string;
   selectedDifficulty: string;
+  selectedFramework: string;
+  selectedTag: string;
   searchQuery: string;
   sortBy: 'stars' | 'newest' | 'views' | 'title';
   page: number;
@@ -27,8 +29,11 @@ interface ProjectState {
   setCategory: (cat: string) => void;
   setLanguage: (lang: string) => void;
   setDifficulty: (diff: string) => void;
+  setFramework: (framework: string) => void;
+  setTag: (tag: string) => void;
   setSortBy: (sort: 'stars' | 'newest' | 'views' | 'title') => void;
   setPage: (page: number) => void;
+  clearAllFilters: () => void;
   toggleFavorite: (projectId: string) => Promise<void>;
   setActiveProject: (proj: ProjectRecord | null) => void;
   applyFilters: () => void;
@@ -41,6 +46,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   selectedCategory: 'all',
   selectedLanguage: 'all',
   selectedDifficulty: 'all',
+  selectedFramework: 'all',
+  selectedTag: 'all',
   searchQuery: '',
   sortBy: 'stars',
   page: 1,
@@ -81,6 +88,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     get().applyFilters();
   },
 
+  setFramework: (selectedFramework) => {
+    set({ selectedFramework, page: 1 });
+    get().applyFilters();
+  },
+
+  setTag: (selectedTag) => {
+    set({ selectedTag, page: 1 });
+    get().applyFilters();
+  },
+
   setSortBy: (sortBy) => {
     set({ sortBy, page: 1 });
     get().applyFilters();
@@ -88,6 +105,19 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   setPage: (page) => {
     set({ page });
+  },
+
+  clearAllFilters: () => {
+    set({
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedDifficulty: 'all',
+      selectedFramework: 'all',
+      selectedTag: 'all',
+      searchQuery: '',
+      page: 1,
+    });
+    get().applyFilters();
   },
 
   toggleFavorite: async (projectId: string) => {
@@ -101,24 +131,50 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   applyFilters: () => {
-    const { projects, selectedCategory, selectedLanguage, selectedDifficulty, searchQuery, sortBy } = get();
+    const {
+      projects,
+      selectedCategory,
+      selectedLanguage,
+      selectedDifficulty,
+      selectedFramework,
+      selectedTag,
+      searchQuery,
+      sortBy,
+    } = get();
 
     let result = [...projects];
 
     if (selectedCategory !== 'all') {
+      const catLower = selectedCategory.toLowerCase();
       result = result.filter(
-        (p) => p.category.toLowerCase() === selectedCategory.toLowerCase() || (p as any).categoryId === selectedCategory
+        (p) =>
+          p.category.toLowerCase() === catLower ||
+          (p as any).categoryId?.toLowerCase() === catLower
       );
     }
 
     if (selectedLanguage !== 'all') {
+      const langLower = selectedLanguage.toLowerCase();
       result = result.filter(
-        (p) => p.language.toLowerCase() === selectedLanguage.toLowerCase() || (p as any).languageId === selectedLanguage
+        (p) =>
+          p.language.toLowerCase() === langLower ||
+          (p as any).languageId?.toLowerCase() === langLower
       );
     }
 
     if (selectedDifficulty !== 'all') {
-      result = result.filter((p) => p.difficulty.toLowerCase() === selectedDifficulty.toLowerCase());
+      const diffLower = selectedDifficulty.toLowerCase();
+      result = result.filter((p) => p.difficulty.toLowerCase() === diffLower);
+    }
+
+    if (selectedFramework !== 'all') {
+      const fwLower = selectedFramework.toLowerCase();
+      result = result.filter((p) => p.framework?.toLowerCase().includes(fwLower));
+    }
+
+    if (selectedTag !== 'all') {
+      const tagLower = selectedTag.toLowerCase();
+      result = result.filter((p) => p.tags?.some((t) => t.toLowerCase() === tagLower));
     }
 
     if (searchQuery.trim() !== '') {
@@ -128,9 +184,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           p.title.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
           p.language.toLowerCase().includes(q) ||
-          p.framework.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q)) ||
-          p.keywords.some((k) => k.toLowerCase().includes(q))
+          p.framework?.toLowerCase().includes(q) ||
+          p.tags?.some((t) => t.toLowerCase().includes(q)) ||
+          p.keywords?.some((k) => k.toLowerCase().includes(q))
       );
     }
 

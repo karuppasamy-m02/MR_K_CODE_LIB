@@ -34,7 +34,7 @@ export const useIntegrationStore = create<IntegrationState>((set, get) => ({
   logs: [],
   stats: null,
   isLoading: true,
-  activeTestKey: 'mrk_live_demo_ai_agent_key_2026',
+  activeTestKey: 'YOUR_API_KEY',
 
   initIntegrations: async () => {
     set({ isLoading: true });

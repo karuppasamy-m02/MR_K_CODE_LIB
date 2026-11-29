@@ -1,10 +1,10 @@
 // =========================================================================
 // Project Filters Bar
-// Filter 500+ projects by language, category, difficulty, search query, sorting
+// Advanced Multi-filtering for 1,000+ Projects with active chips & URL sync
 // =========================================================================
 
 import React from 'react';
-import { Search, Filter, ArrowUpDown } from 'lucide-react';
+import { Search, ArrowUpDown, X, Filter } from 'lucide-react';
 import { CATEGORIES } from '../../data/categories';
 import { LANGUAGES } from '../../data/languages';
 import { useProjectStore } from '../../store/useProjectStore';
@@ -21,21 +21,38 @@ export const ProjectFilters: React.FC = () => {
     setSearchQuery,
     sortBy,
     setSortBy,
+    clearAllFilters,
+    filteredProjects,
+    projects,
   } = useProjectStore();
 
+  const hasActiveFilters =
+    selectedCategory !== 'all' ||
+    selectedLanguage !== 'all' ||
+    selectedDifficulty !== 'all' ||
+    searchQuery.trim() !== '';
+
   return (
-    <div className="bg-[#111520] border border-[#232936] rounded-xl p-4 mb-6 shadow-md space-y-4">
+    <div className="bg-[#111520] border border-[#232936] rounded-xl p-4 shadow-xl space-y-4">
       {/* Top Search & Sort Row */}
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
-            placeholder="Search by project title, description, tags, keywords..."
+            placeholder="Search 1,000+ verified projects by title, keywords, framework, tags..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#0A0D14] border border-[#232936] focus:border-indigo-500/60 rounded-lg pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+            className="w-full bg-[#0A0D14] border border-[#232936] focus:border-indigo-500/60 rounded-lg pl-9 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
           />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -63,9 +80,9 @@ export const ProjectFilters: React.FC = () => {
           <select
             value={selectedCategory}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-indigo-500/60 cursor-pointer"
+            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-2 outline-none focus:border-indigo-500/60 cursor-pointer"
           >
-            <option value="all">All 20 Categories</option>
+            <option value="all">All Categories</option>
             {CATEGORIES.map((cat) => (
               <option key={cat.id} value={cat.name} className="bg-[#111520]">
                 {cat.name}
@@ -80,9 +97,9 @@ export const ProjectFilters: React.FC = () => {
           <select
             value={selectedLanguage}
             onChange={(e) => setLanguage(e.target.value)}
-            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-indigo-500/60 cursor-pointer"
+            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-2 outline-none focus:border-indigo-500/60 cursor-pointer"
           >
-            <option value="all">All 20 Languages</option>
+            <option value="all">All 15 Languages</option>
             {LANGUAGES.map((lang) => (
               <option key={lang.id} value={lang.name} className="bg-[#111520]">
                 {lang.name}
@@ -97,9 +114,9 @@ export const ProjectFilters: React.FC = () => {
           <select
             value={selectedDifficulty}
             onChange={(e) => setDifficulty(e.target.value)}
-            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-indigo-500/60 cursor-pointer"
+            className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-2 outline-none focus:border-indigo-500/60 cursor-pointer"
           >
-            <option value="all">All Difficulty Levels</option>
+            <option value="all">All Difficulties</option>
             <option value="Beginner" className="bg-[#111520]">Beginner</option>
             <option value="Intermediate" className="bg-[#111520]">Intermediate</option>
             <option value="Advanced" className="bg-[#111520]">Advanced</option>
@@ -107,6 +124,58 @@ export const ProjectFilters: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {/* Active Filter Chips & Clear Action */}
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#232936] text-xs">
+          <span className="text-slate-400 font-mono text-[11px] flex items-center gap-1">
+            <Filter className="w-3 h-3 text-indigo-400" /> Active:
+          </span>
+
+          {selectedLanguage !== 'all' && (
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1 font-mono text-[11px]">
+              {selectedLanguage}
+              <button onClick={() => setLanguage('all')} className="hover:text-white">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+
+          {selectedCategory !== 'all' && (
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1 font-mono text-[11px]">
+              {selectedCategory}
+              <button onClick={() => setCategory('all')} className="hover:text-white">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+
+          {selectedDifficulty !== 'all' && (
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1 font-mono text-[11px]">
+              {selectedDifficulty}
+              <button onClick={() => setDifficulty('all')} className="hover:text-white">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+
+          {searchQuery && (
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1 font-mono text-[11px]">
+              "{searchQuery}"
+              <button onClick={() => setSearchQuery('')} className="hover:text-white">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+
+          <button
+            onClick={clearAllFilters}
+            className="text-[11px] font-mono text-rose-400 hover:text-rose-300 ml-auto underline cursor-pointer"
+          >
+            Clear all filters
+          </button>
+        </div>
+      )}
     </div>
   );
 };

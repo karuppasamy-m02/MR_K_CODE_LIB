@@ -1,45 +1,62 @@
 // =========================================================================
 // Code Library Page
-// 700+ Projects searchable repository with pagination, filters, Monaco view
+// 1,000+ Projects searchable repository with pagination, filters, Monaco view
 // =========================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ProjectFilters } from '../components/projects/ProjectFilters';
 import { ProjectCard } from '../components/projects/ProjectCard';
 import { ProjectModal } from '../components/projects/ProjectModal';
 import { useProjectStore } from '../store/useProjectStore';
 import { ProjectRecord } from '../types';
-import { ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Layers, Sparkles, AlertCircle } from 'lucide-react';
 
 export const CodeLibraryPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     filteredProjects,
+    projects,
     isLoading,
     page,
     pageSize,
     setPage,
+    setLanguage,
+    setCategory,
+    setSearchQuery,
     favorites,
     toggleFavorite,
   } = useProjectStore();
 
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
 
+  // Sync URL search params with store on mount
+  useEffect(() => {
+    const langParam = searchParams.get('language');
+    const catParam = searchParams.get('category');
+    const qParam = searchParams.get('q');
+
+    if (langParam) setLanguage(langParam);
+    if (catParam) setCategory(catParam);
+    if (qParam) setSearchQuery(qParam);
+  }, []);
+
   const totalPages = Math.ceil(filteredProjects.length / pageSize) || 1;
   const paginatedProjects = filteredProjects.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#232936]">
         <div>
           <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-            <span>700+ Production Code Library</span>
+            <span>1,000+ Production Code Library</span>
             <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              {filteredProjects.length} Available
+              {filteredProjects.length} Verified
             </span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Complete, runnable software projects with multi-file architectures, tests, and documentation.
+            Complete, runnable software projects across 15 programming languages with multi-file architectures.
           </p>
         </div>
       </div>
@@ -98,34 +115,36 @@ export const CodeLibraryPage: React.FC = () => {
             <button
               onClick={() => setPage(Math.max(page - 1, 1))}
               disabled={page === 1}
-              className="p-1.5 rounded-lg border border-[#232936] bg-[#111520] text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+              className="px-3 py-1.5 rounded-lg border border-[#232936] bg-[#111520] text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" /> Previous
             </button>
 
-            <span className="px-3 py-1 rounded-lg bg-[#111520] border border-[#232936] text-slate-200">
-              Page {page} of {totalPages}
+            <span className="px-3 py-1.5 text-slate-300 font-semibold">
+              {page} / {totalPages}
             </span>
 
             <button
               onClick={() => setPage(Math.min(page + 1, totalPages))}
               disabled={page === totalPages}
-              className="p-1.5 rounded-lg border border-[#232936] bg-[#111520] text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+              className="px-3 py-1.5 rounded-lg border border-[#232936] bg-[#111520] text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              Next <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Project Detail Modal */}
-      <ProjectModal
-        project={activeProject}
-        isOpen={!!activeProject}
-        onClose={() => setActiveProject(null)}
-        isFavorite={activeProject ? favorites.includes(activeProject.id) : false}
-        onToggleFavorite={toggleFavorite}
-      />
+      {/* Project Details Modal */}
+      {activeProject && (
+        <ProjectModal
+          isOpen={!!activeProject}
+          project={activeProject}
+          isFavorite={favorites.includes(activeProject.id)}
+          onToggleFavorite={toggleFavorite}
+          onClose={() => setActiveProject(null)}
+        />
+      )}
     </div>
   );
 };
