@@ -49,7 +49,7 @@ export const LandingPage: React.FC = () => {
           </h1>
 
           <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-            A high-performance repository that stores, searches, and delivers 500+ production-grade projects
+            A high-performance repository that stores, searches, and delivers 1,000+ production-grade projects
             and complete source code files directly to external AI agents via structured REST APIs.
           </p>
 
@@ -78,7 +78,7 @@ export const LandingPage: React.FC = () => {
               className="w-full sm:w-auto px-6 py-3 bg-[#141A28] hover:bg-[#1A2234] border border-[#232936] hover:border-slate-600 text-slate-200 rounded-xl font-medium text-xs font-mono transition-colors flex items-center justify-center gap-2"
             >
               <Terminal className="w-4 h-4 text-indigo-400" />
-              <span>Browse 500+ Projects</span>
+              <span>Browse 1,000+ Projects</span>
             </Link>
 
             <Link
@@ -202,7 +202,7 @@ export const LandingPage: React.FC = () => {
             <p className="text-xs text-slate-400 mt-1 font-mono">Stored codebases available via REST API</p>
           </div>
           <Link to="/library" className="text-xs text-indigo-400 hover:text-indigo-300 font-mono">
-            Browse All 500+ →
+            Browse All 1,000+ →
           </Link>
         </div>
 

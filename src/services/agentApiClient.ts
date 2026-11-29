@@ -9,7 +9,7 @@ import projectsData from '../data/projectsData.json';
 const API_BASE = '/api/v1';
 
 export class AgentApiClient {
-  private defaultKey = 'mrk_live_demo_ai_agent_key_2026';
+  private defaultKey = 'YOUR_API_KEY';
 
   private getHeaders(customApiKey?: string): Record<string, string> {
     const key = customApiKey || this.defaultKey;
@@ -189,10 +189,10 @@ export class AgentApiClient {
     } catch (e) {
       return [
         {
-          id: 'integ_demo_agent_01',
+          id: 'integ_agent_primary',
           app_name: 'External AI Coding Agent (Default)',
           client_id: 'client_mrk_ai_agent_prod',
-          api_key_display: 'mrk_live_demo••••••••••••2026',
+          api_key_display: 'mrk_live_prod••••••••••••2026',
           contact_email: 'agent@mrkcodelib.internal',
           description: 'Pre-authorized external AI agent for code retrieval and search API.',
           permissions: ['read:projects', 'read:files', 'download:projects', 'search:advanced'],

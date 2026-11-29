@@ -46,7 +46,7 @@ export const DashboardPage: React.FC = () => {
 
   const sampleCurl = `curl -X POST "http://localhost:3001/api/v1/projects/search" \\
   -H "Content-Type: application/json" \\
-  -H "X-API-Key: mrk_live_demo_ai_agent_key_2026" \\
+  -H "X-API-Key: YOUR_API_KEY" \\
   -d '{"action":"search_projects","language":"react","keywords":["auth","dashboard"]}'`;
 
   const topProjects = projects.slice(0, 6);
@@ -208,7 +208,7 @@ export const DashboardPage: React.FC = () => {
             onClick={() => navigate('/library')}
             className="text-xs text-indigo-400 hover:text-indigo-300 font-mono"
           >
-            Explore All 500+ →
+            Explore All 1,000+ →
           </button>
         </div>
 

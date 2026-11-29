@@ -25,7 +25,7 @@ import { agentApiClient } from '../services/agentApiClient';
 export const PlaygroundPage: React.FC = () => {
   const [endpoint, setEndpoint] = useState('/api/v1/projects/search');
   const [method, setMethod] = useState<'GET' | 'POST'>('POST');
-  const [apiKey, setApiKey] = useState('mrk_live_demo_ai_agent_key_2026');
+  const [apiKey, setApiKey] = useState('YOUR_API_KEY');
   const [payload, setPayload] = useState(
     JSON.stringify(
       {
@@ -90,7 +90,7 @@ export const PlaygroundPage: React.FC = () => {
     if (type === 'valid') {
       setEndpoint('/api/v1/projects/search');
       setMethod('POST');
-      setApiKey('mrk_live_demo_ai_agent_key_2026');
+      setApiKey('YOUR_API_KEY');
       setPayload(
         JSON.stringify(
           {
@@ -107,7 +107,7 @@ export const PlaygroundPage: React.FC = () => {
     } else if (type === 'invalid_key') {
       setEndpoint('/api/v1/integrations/status');
       setMethod('GET');
-      setApiKey('mrk_live_invalid_fake_key_99999');
+      setApiKey('mrk_live_revoked_key_00000');
       setPayload('');
     } else if (type === 'missing_key') {
       setEndpoint('/api/v1/integrations/status');
@@ -117,12 +117,12 @@ export const PlaygroundPage: React.FC = () => {
     } else if (type === 'not_found') {
       setEndpoint('/api/v1/projects/non-existent-project-id-999');
       setMethod('GET');
-      setApiKey('mrk_live_demo_ai_agent_key_2026');
+      setApiKey('YOUR_API_KEY');
       setPayload('');
     } else if (type === 'python_auto') {
       setEndpoint('/api/v1/projects/search');
       setMethod('POST');
-      setApiKey('mrk_live_demo_ai_agent_key_2026');
+      setApiKey('YOUR_API_KEY');
       setPayload(
         JSON.stringify(
           {
@@ -139,7 +139,7 @@ export const PlaygroundPage: React.FC = () => {
     } else if (type === 'full_project') {
       setEndpoint('/api/v1/projects/proj_rea_auth_01');
       setMethod('GET');
-      setApiKey('mrk_live_demo_ai_agent_key_2026');
+      setApiKey('YOUR_API_KEY');
       setPayload('');
     }
   };

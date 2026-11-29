@@ -244,7 +244,7 @@ export const AgentDocsPage: React.FC = () => {
           method: consoleMethod,
           headers: {
             'Content-Type': 'application/json',
-            'X-API-Key': 'mrk_live_demo_ai_agent_key_2026',
+            'X-API-Key': 'YOUR_API_KEY',
           },
           body: consoleMethod === 'POST' ? consoleBody : undefined,
         });
@@ -260,7 +260,7 @@ export const AgentDocsPage: React.FC = () => {
   };
 
   const generateCodeSnippet = () => {
-    const key = 'mrk_live_demo_ai_agent_key_2026';
+    const key = 'YOUR_API_KEY';
     const baseUrl = 'http://localhost:3001';
 
     if (activeCodeLang === 'python') {
@@ -375,7 +375,7 @@ console.log(data);
 
         <div className="flex items-center gap-3 shrink-0">
           <div className="px-3 py-1.5 rounded-lg bg-[#0A0D14] border border-[#232936] text-[11px] font-mono text-slate-400">
-            Default Demo Key: <span className="text-indigo-400">mrk_live_demo••••••••2026</span>
+            Test Key (Optional): <span className="text-indigo-400">mrk_live_production_key</span>
           </div>
         </div>
       </div>
