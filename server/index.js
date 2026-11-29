@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import apiRouter from './api.js';
+import db from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,12 +27,13 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Health Check Endpoint
 app.get('/health', (req, res) => {
+  const projectCount = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
   res.json({
     status: 'ONLINE',
     service: 'MR K CODE LIBRARY REST API',
-    version: '2.0.0',
-    mode: 'CENTRALIZED_CODE_REPOSITORY',
-    agent_access: 'ENABLED',
+    version: '3.0.0',
+    mode: 'PRODUCTION_PLATFORM',
+    total_verified_projects: projectCount,
     timestamp: new Date().toISOString(),
   });
 });

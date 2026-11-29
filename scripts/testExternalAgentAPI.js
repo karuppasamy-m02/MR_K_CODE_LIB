@@ -1,10 +1,9 @@
 // scripts/testExternalAgentAPI.js
-// Automated test suite verifying all 9 REST API endpoints for MR K CODE LIBRARY
+// Production test suite verifying REST API endpoints for MR K CODE LIBRARY 3.0
 
 import http from 'http';
 
 const BASE_URL = 'http://localhost:3001';
-const DEMO_KEY = 'mrk_live_demo_ai_agent_key_2026';
 
 let passed = 0;
 let failed = 0;
@@ -21,30 +20,66 @@ function assert(condition, message) {
 
 async function runTests() {
   console.log('====================================================');
-  console.log('  MR K CODE LIBRARY: EXTERNAL AI AGENT API TEST SUITE');
+  console.log('  MR K CODE LIBRARY 3.0: REST API VERIFICATION SUITE');
   console.log('====================================================\n');
 
   // Test 1: Health Check
-  console.log('[1/10] Testing GET /health');
+  console.log('[1/11] Testing GET /health');
   const healthRes = await fetch(`${BASE_URL}/health`);
   const healthData = await healthRes.json();
   assert(healthRes.status === 200, 'Status code is 200');
   assert(healthData.status === 'ONLINE', 'Service status is ONLINE');
-  assert(healthData.service === 'MR K CODE LIBRARY REST API', 'Correct service name returned');
+  assert(healthData.total_verified_projects >= 1000, `Verified projects count: ${healthData.total_verified_projects} (>= 1,000)`);
 
-  // Test 2: GET /api/v1/projects
-  console.log('\n[2/10] Testing GET /api/v1/projects');
+  // Test 2: Platform Stats
+  console.log('\n[2/11] Testing GET /api/v1/stats');
+  const statsRes = await fetch(`${BASE_URL}/api/v1/stats`);
+  const statsData = await statsRes.json();
+  assert(statsRes.status === 200, 'Status code is 200');
+  assert(statsData.total_projects >= 1000, `Total projects: ${statsData.total_projects}`);
+  assert(statsData.total_files >= 2000, `Total files: ${statsData.total_files}`);
+
+  // Test 3: GET /api/v1/projects
+  console.log('\n[3/11] Testing GET /api/v1/projects');
   const projectsRes = await fetch(`${BASE_URL}/api/v1/projects?limit=5&language=react`);
   const projectsData = await projectsRes.json();
   assert(projectsRes.status === 200, 'Status code is 200');
   assert(projectsData.success === true, 'Response success is true');
-  assert(projectsData.total >= 20, `Total projects (${projectsData.total}) >= 20`);
+  assert(projectsData.total >= 150, `Total React projects (${projectsData.total}) >= 150`);
   assert(projectsData.results.length === 5, 'Returned 5 paginated results');
   assert(projectsData.results[0].language === 'React', 'Filtered by React language');
 
-  // Test 3: GET /api/v1/projects/:id
+  // Test 4: Register New Integration & API Key
+  console.log('\n[4/11] Testing POST /api/v1/integrations/register');
+  const regRes = await fetch(`${BASE_URL}/api/v1/integrations/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      app_name: 'Cursor IDE Agent v3',
+      contact_email: 'cursor-v3@external.org',
+      description: 'Production automated retrieval test runner',
+      expires_in_days: 90,
+    }),
+  });
+  const regData = await regRes.json();
+  assert(regRes.status === 201, 'Status code is 201 Created');
+  assert(regData.success === true, 'Registered successfully');
+  const generatedApiKey = regData.integration.api_key;
+  assert(typeof generatedApiKey === 'string' && generatedApiKey.startsWith('mrk_live_'), 'Generated valid mrk_live_ API key');
+
+  // Test 5: GET /api/v1/integrations/status
+  console.log('\n[5/11] Testing GET /api/v1/integrations/status');
+  const statusRes = await fetch(`${BASE_URL}/api/v1/integrations/status`, {
+    headers: { 'X-API-Key': generatedApiKey },
+  });
+  const statusData = await statusRes.json();
+  assert(statusRes.status === 200, 'Status code is 200');
+  assert(statusData.connected === true, 'Integration connected is true');
+  assert(statusData.integration.app_name === 'Cursor IDE Agent v3', 'App name matches registration');
+
+  // Test 6: GET /api/v1/projects/:id
   const targetId = projectsData.results[0].id;
-  console.log(`\n[3/10] Testing GET /api/v1/projects/${targetId}`);
+  console.log(`\n[6/11] Testing GET /api/v1/projects/${targetId}`);
   const singleRes = await fetch(`${BASE_URL}/api/v1/projects/${targetId}`);
   const singleData = await singleRes.json();
   assert(singleRes.status === 200, 'Status code is 200');
@@ -53,20 +88,20 @@ async function runTests() {
   assert(singleData.project.files[0].content.length > 20, 'Source file has real implementation content');
   assert(typeof singleData.project.readme === 'string' && singleData.project.readme.length > 20, 'Returned complete README');
 
-  // Test 4: POST /api/v1/projects/search (External AI Agent endpoint)
-  console.log('\n[4/10] Testing POST /api/v1/projects/search (Structured Agent Query)');
+  // Test 7: POST /api/v1/projects/search (External AI Agent endpoint)
+  console.log('\n[7/11] Testing POST /api/v1/projects/search (Structured Agent Query)');
   const agentSearchPayload = {
     action: 'search_projects',
     language: 'python',
-    category: 'machine-learning-examples',
-    keywords: ['encryption', 'inference', 'machine'],
+    category: 'portfolio-websites',
+    keywords: ['graphql', 'federated', 'engine'],
     limit: 2,
   };
   const searchRes = await fetch(`${BASE_URL}/api/v1/projects/search`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-API-Key': DEMO_KEY,
+      'X-API-Key': generatedApiKey,
     },
     body: JSON.stringify(agentSearchPayload),
   });
@@ -77,85 +112,61 @@ async function runTests() {
   assert(searchData.results[0].files.length > 0, 'Agent result includes full implementation files');
   assert(searchData.results[0].language.toLowerCase() === 'python', 'Matches requested Python language');
 
-  // Test 5: GET /api/v1/projects/:id/files
-  console.log('\n[5/10] Testing GET /api/v1/projects/:id/files');
+  // Test 8: GET /api/v1/projects/:id/files
+  console.log('\n[8/11] Testing GET /api/v1/projects/:id/files');
   const filesRes = await fetch(`${BASE_URL}/api/v1/projects/${targetId}/files`);
   const filesData = await filesRes.json();
   assert(filesRes.status === 200, 'Status code is 200');
   assert(filesData.total_files > 0, `Returned ${filesData.total_files} files`);
   assert(typeof filesData.folder_structure === 'string', 'Returned folder structure tree');
 
-  // Test 6: GET /api/v1/projects/:id/download (ZIP stream)
-  console.log('\n[6/10] Testing GET /api/v1/projects/:id/download');
+  // Test 9: GET /api/v1/projects/:id/download (ZIP stream)
+  console.log('\n[9/11] Testing GET /api/v1/projects/:id/download');
   const zipRes = await fetch(`${BASE_URL}/api/v1/projects/${targetId}/download`);
   assert(zipRes.status === 200, 'Status code is 200');
   assert(zipRes.headers.get('content-type') === 'application/zip', 'Content-Type is application/zip');
   const zipBuffer = await zipRes.arrayBuffer();
   assert(zipBuffer.byteLength > 100, `Downloaded ZIP size: ${zipBuffer.byteLength} bytes`);
 
-  // Test 7: GET /api/v1/languages & GET /api/v1/categories
-  console.log('\n[7/10] Testing GET /api/v1/languages and GET /api/v1/categories');
-  const [langRes, catRes] = await Promise.all([
+  // Test 10: GET /api/v1/languages, /categories & /frameworks
+  console.log('\n[10/11] Testing Metadata Endpoints');
+  const [langRes, catRes, fwRes] = await Promise.all([
     fetch(`${BASE_URL}/api/v1/languages`),
     fetch(`${BASE_URL}/api/v1/categories`),
+    fetch(`${BASE_URL}/api/v1/frameworks`),
   ]);
   const langData = await langRes.json();
   const catData = await catRes.json();
+  const fwData = await fwRes.json();
   assert(langRes.status === 200 && langData.total >= 15, `Languages listed: ${langData.total} (>= 15 required)`);
   assert(catRes.status === 200 && catData.total >= 15, `Categories listed: ${catData.total} (>= 15 required)`);
+  assert(fwRes.status === 200 && fwData.total >= 10, `Frameworks listed: ${fwData.total} (>= 10 required)`);
 
-  // Test 8: POST /api/v1/integrations/register
-  console.log('\n[8/10] Testing POST /api/v1/integrations/register');
-  const regRes = await fetch(`${BASE_URL}/api/v1/integrations/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      app_name: 'Cursor IDE Test Agent',
-      contact_email: 'cursor-bot@external.org',
-      description: 'Automated retrieval test suite runner',
-    }),
+  // Test 11: Security & Error Handling
+  console.log('\n[11/11] Testing Security & Error Handling Scenarios');
+  const noKeyRes = await fetch(`${BASE_URL}/api/v1/integrations/status`);
+  assert(noKeyRes.status === 401, 'Missing API Key returns HTTP 401 Unauthorized');
+
+  const badKeyRes = await fetch(`${BASE_URL}/api/v1/integrations/status`, {
+    headers: { 'X-API-Key': 'mrk_live_invalid_revoked_key' },
   });
-  const regData = await regRes.json();
-  assert(regRes.status === 201, 'Status code is 201 Created');
-  assert(regData.success === true, 'Registered successfully');
-  assert(regData.credentials.api_key.startsWith('mrk_live_'), 'Generated valid mrk_live_ API key');
-  const newKey = regData.credentials.api_key;
+  assert(badKeyRes.status === 401, 'Invalid API Key returns HTTP 401 Unauthorized');
 
-  // Test 9: GET /api/v1/integrations/status
-  console.log('\n[9/10] Testing GET /api/v1/integrations/status');
-  const statusRes = await fetch(`${BASE_URL}/api/v1/integrations/status`, {
-    headers: { 'X-API-Key': newKey },
-  });
-  const statusData = await statusRes.json();
-  assert(statusRes.status === 200, 'Status code is 200');
-  assert(statusData.connected === true, 'Integration connected is true');
-  assert(statusData.app_name === 'Cursor IDE Test Agent', 'App name matches registration');
-
-  // Test 10: Security Error Handling Scenarios
-  console.log('\n[10/10] Testing Security & Error Handling Scenarios');
-  const unauthRes = await fetch(`${BASE_URL}/api/v1/integrations/status`);
-  assert(unauthRes.status === 401, 'Missing API Key returns HTTP 401 Unauthorized');
-
-  const fakeKeyRes = await fetch(`${BASE_URL}/api/v1/integrations/status`, {
-    headers: { 'X-API-Key': 'mrk_live_invalid_key_99999' },
-  });
-  assert(fakeKeyRes.status === 401, 'Invalid API Key returns HTTP 401 Unauthorized');
-
-  const notFoundRes = await fetch(`${BASE_URL}/api/v1/projects/non_existent_id_404`);
+  const notFoundRes = await fetch(`${BASE_URL}/api/v1/projects/non_existent_project_id_9999`);
   assert(notFoundRes.status === 404, 'Non-existent project returns HTTP 404 Not Found');
 
   console.log('\n====================================================');
   console.log(`  TEST RESULTS: ${passed} PASSED | ${failed} FAILED`);
-  console.log('====================================================');
+  console.log('====================================================\n');
 
-  if (failed > 0) process.exit(1);
-  process.exit(0);
+  if (failed > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
+  }
 }
 
-// Start API server in background if not already running
+// Start temporary server for automated testing if not running
 import('../server/index.js').then(() => {
-  setTimeout(runTests, 800);
-}).catch((err) => {
-  console.error('Failed to boot server for test:', err);
-  process.exit(1);
+  setTimeout(runTests, 1000);
 });

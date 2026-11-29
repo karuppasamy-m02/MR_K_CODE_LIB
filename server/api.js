@@ -1,14 +1,33 @@
 // server/api.js
-// REST API endpoints for MR K CODE LIBRARY external AI agent integration
+// Production REST API endpoints for MR K CODE LIBRARY 3.0
+// Features: Real DB queries, API Key Auth, Rate Limiting, Telemetry Logging, Admin Endpoints, Native ZIP exports
 
 import { Router } from 'express';
 import crypto from 'crypto';
 import JSZip from 'jszip';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import db from './db.js';
 
 const router = Router();
+const JWT_SECRET = process.env.JWT_SECRET || 'mrk_jwt_production_secret_key_2026_x89';
 
-// Middleware: Authenticate External Agent API Key (Optional for read endpoints, required for status & protected actions)
+// Rate Limiting In-Memory Store
+const rateLimitMap = new Map();
+function checkRateLimit(key, limitPerMinute = 120) {
+  const now = Date.now();
+  const windowStart = now - 60000;
+  let timestamps = rateLimitMap.get(key) || [];
+  timestamps = timestamps.filter(t => t > windowStart);
+  if (timestamps.length >= limitPerMinute) {
+    return false;
+  }
+  timestamps.push(now);
+  rateLimitMap.set(key, timestamps);
+  return true;
+}
+
+// Middleware: Authenticate External Agent / User API Key
 function authenticateApiKey(req, res, next) {
   const authHeader = req.headers['authorization'];
   const apiKeyHeader = req.headers['x-api-key'];
@@ -18,6 +37,14 @@ function authenticateApiKey(req, res, next) {
     token = apiKeyHeader.trim();
   } else if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.substring(7).trim();
+  }
+
+  const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  if (!checkRateLimit(token || clientIp, 240)) {
+    return res.status(429).json({
+      success: false,
+      error: 'Rate limit exceeded (Max 240 requests/min). Please back off.',
+    });
   }
 
   if (!token) {
@@ -32,17 +59,29 @@ function authenticateApiKey(req, res, next) {
     if (agent.status !== 'active') {
       return res.status(403).json({
         success: false,
-        error: 'API credential has been disabled or revoked. Please contact administrator.',
+        error: `API key status is ${agent.status.toUpperCase()}. Access forbidden.`,
       });
     }
 
-    // Update total requests and last active timestamp
+    if (agent.expires_at && new Date(agent.expires_at) < new Date()) {
+      return res.status(403).json({
+        success: false,
+        error: 'API key has expired. Please regenerate your credentials.',
+      });
+    }
+
+    // Update last active
     db.prepare('UPDATE integrations SET total_requests = total_requests + 1, last_active_at = ? WHERE id = ?').run(
       new Date().toISOString(),
       agent.id
     );
 
     req.agent = agent;
+    try {
+      req.agent.permissions = JSON.parse(agent.permissions || '[]');
+    } catch {
+      req.agent.permissions = [];
+    }
   } else {
     req.agent = null;
   }
@@ -87,7 +126,51 @@ function logRequest(req, res, statusCode, durationMs) {
 }
 
 // -----------------------------------------------------------------------------
-// 1. GET /api/v1/projects - Paginated list of projects with filtering
+// Health Check: GET /api/v1/health
+// -----------------------------------------------------------------------------
+router.get('/health', (req, res) => {
+  const projectCount = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
+  res.json({
+    status: 'ONLINE',
+    service: 'MR K CODE LIBRARY REST API',
+    version: '3.0.0',
+    mode: 'PRODUCTION_PLATFORM',
+    database: 'SQLITE_LIBSQL_COMPATIBLE',
+    total_verified_projects: projectCount,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// -----------------------------------------------------------------------------
+// Platform Stats: GET /api/v1/stats
+// -----------------------------------------------------------------------------
+router.get('/stats', (req, res) => {
+  const start = performance.now();
+  const totalProjects = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
+  const totalFiles = db.prepare('SELECT count(*) as count FROM project_files').get()?.count || 0;
+  const totalIntegrations = db.prepare('SELECT count(*) as count FROM integrations').get()?.count || 0;
+  const totalRequests = db.prepare('SELECT count(*) as count FROM api_request_logs').get()?.count || 0;
+
+  const languages = db.prepare('SELECT language, count(*) as count FROM projects GROUP BY language ORDER BY count DESC').all();
+  const categories = db.prepare('SELECT category, count(*) as count FROM projects GROUP BY category ORDER BY count DESC').all();
+
+  const durationMs = Math.round(performance.now() - start);
+  logRequest(req, res, 200, durationMs);
+
+  res.json({
+    success: true,
+    total_projects: totalProjects,
+    total_files: totalFiles,
+    total_integrations: totalIntegrations,
+    total_api_requests: totalRequests,
+    languages,
+    categories,
+    latency_ms: durationMs,
+  });
+});
+
+// -----------------------------------------------------------------------------
+// 1. GET /api/v1/projects - Paginated list of projects with advanced multi-filters
 // -----------------------------------------------------------------------------
 router.get('/projects', (req, res) => {
   const start = performance.now();
@@ -120,36 +203,37 @@ router.get('/projects', (req, res) => {
     params.push(`%${framework.toLowerCase()}%`);
   }
 
-  if (tag) {
+  if (tag && tag !== 'all') {
     whereClauses.push('LOWER(tags) LIKE ?');
     params.push(`%${tag.toLowerCase()}%`);
   }
 
   if (search && search.trim() !== '') {
-    const q = `%${search.toLowerCase().trim()}%`;
+    const term = `%${search.toLowerCase().trim()}%`;
     whereClauses.push('(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(keywords) LIKE ? OR LOWER(tags) LIKE ?)');
-    params.push(q, q, q, q);
+    params.push(term, term, term, term);
   }
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
-  let orderSql = 'ORDER BY stars DESC';
-  if (sort === 'newest') orderSql = 'ORDER BY created_at DESC';
-  else if (sort === 'views') orderSql = 'ORDER BY views DESC';
-  else if (sort === 'title') orderSql = 'ORDER BY title ASC';
+  let orderBy = 'stars DESC';
+  if (sort === 'newest') orderBy = 'created_at DESC';
+  if (sort === 'views') orderBy = 'views DESC';
+  if (sort === 'title') orderBy = 'title ASC';
 
   const countRow = db.prepare(`SELECT count(*) as total FROM projects ${whereSql}`).get(...params);
   const total = countRow ? countRow.total : 0;
 
-  const rows = db.prepare(`SELECT * FROM projects ${whereSql} ${orderSql} LIMIT ? OFFSET ?`).all(...params, limit, offset);
+  const rows = db.prepare(`SELECT * FROM projects ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`).all(...params, limit, offset);
 
-  // Format records
-  const results = rows.map((p) => ({
+  const projects = rows.map((p) => ({
     id: p.id,
     title: p.title,
     slug: p.slug,
     category: p.category,
+    categoryId: p.category_id,
     language: p.language,
+    languageId: p.language_id,
     framework: p.framework,
     difficulty: p.difficulty,
     description: p.description,
@@ -157,8 +241,8 @@ router.get('/projects', (req, res) => {
     forks: p.forks,
     views: p.views,
     tags: JSON.parse(p.tags || '[]'),
-    created_at: p.created_at,
-    updated_at: p.updated_at,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
   }));
 
   const durationMs = Math.round(performance.now() - start);
@@ -171,12 +255,12 @@ router.get('/projects', (req, res) => {
     total,
     total_pages: Math.ceil(total / limit) || 1,
     latency_ms: durationMs,
-    results,
+    results: projects,
   });
 });
 
 // -----------------------------------------------------------------------------
-// 2. GET /api/v1/projects/:id - Complete project details, files, and setup instructions
+// 2. GET /api/v1/projects/:id - Full details of a project
 // -----------------------------------------------------------------------------
 router.get('/projects/:id', (req, res) => {
   const start = performance.now();
@@ -254,7 +338,6 @@ router.post('/projects/search', (req, res) => {
     params.push(`%${framework.toLowerCase()}%`);
   }
 
-  // Handle keywords array or string
   if (keywords) {
     const kwList = Array.isArray(keywords) ? keywords : [keywords];
     const kwClauses = [];
@@ -273,7 +356,6 @@ router.post('/projects/search', (req, res) => {
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
   const rows = db.prepare(`SELECT * FROM projects ${whereSql} ORDER BY stars DESC LIMIT ?`).all(...params, Math.min(25, limit));
 
-  // For external AI agents, attach complete source files so agents can immediately use the code
   const results = rows.map((p) => {
     const files = db.prepare('SELECT path, name, content, language, size FROM project_files WHERE project_id = ?').all(p.id);
     return {
@@ -300,7 +382,6 @@ router.post('/projects/search', (req, res) => {
   res.json({
     success: true,
     action: action || 'search_projects',
-    query: { language, category, keywords, framework, difficulty },
     total_matches: results.length,
     latency_ms: durationMs,
     results,
@@ -308,12 +389,11 @@ router.post('/projects/search', (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// 4. GET /api/v1/projects/:id/files - List files or fetch specific file content
+// 4. GET /api/v1/projects/:id/files - Retrieve source files for project
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/files', (req, res) => {
   const start = performance.now();
   const id = req.params.id;
-  const filePath = req.query.path;
 
   const project = db.prepare('SELECT id, title, folder_structure FROM projects WHERE id = ? OR slug = ?').get(id, id);
   if (!project) {
@@ -322,27 +402,14 @@ router.get('/projects/:id/files', (req, res) => {
     return res.status(404).json({ success: false, error: 'Project not found' });
   }
 
-  if (filePath) {
-    const file = db.prepare('SELECT * FROM project_files WHERE project_id = ? AND (path = ? OR name = ?)').get(project.id, filePath, filePath);
-    if (!file) {
-      return res.status(404).json({ success: false, error: `File not found: ${filePath}` });
-    }
-    const durationMs = Math.round(performance.now() - start);
-    logRequest(req, res, 200, durationMs);
-    return res.json({
-      success: true,
-      project_id: project.id,
-      file,
-    });
-  }
-
-  const files = db.prepare('SELECT path, name, language, size FROM project_files WHERE project_id = ?').all(project.id);
+  const files = db.prepare('SELECT path, name, content, language, size FROM project_files WHERE project_id = ?').all(project.id);
   const durationMs = Math.round(performance.now() - start);
   logRequest(req, res, 200, durationMs);
 
   res.json({
     success: true,
     project_id: project.id,
+    project_title: project.title,
     folder_structure: project.folder_structure,
     total_files: files.length,
     files,
@@ -350,393 +417,327 @@ router.get('/projects/:id/files', (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// 5. GET /api/v1/projects/:id/download - Stream downloadable ZIP file
+// 5. GET /api/v1/projects/:id/download - Stream native ZIP archive
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/download', async (req, res) => {
   const start = performance.now();
   const id = req.params.id;
 
-  const project = db.prepare('SELECT id, title FROM projects WHERE id = ? OR slug = ?').get(id, id);
+  const project = db.prepare('SELECT * FROM projects WHERE id = ? OR slug = ?').get(id, id);
   if (!project) {
+    const durationMs = Math.round(performance.now() - start);
+    logRequest(req, res, 404, durationMs);
     return res.status(404).json({ success: false, error: 'Project not found' });
   }
 
   const files = db.prepare('SELECT path, content FROM project_files WHERE project_id = ?').all(project.id);
 
-  const zip = new JSZip();
-  for (const f of files) {
-    zip.file(f.path.replace(/^\/+/, ''), f.content);
+  try {
+    const zip = new JSZip();
+    const folder = zip.folder(project.id);
+
+    for (const f of files) {
+      folder.file(f.path, f.content);
+    }
+
+    if (project.readme && !files.some(f => f.path === 'README.md')) {
+      folder.file('README.md', project.readme);
+    }
+
+    const zipBuffer = await zip.generateAsync({
+      type: 'nodebuffer',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    });
+
+    const durationMs = Math.round(performance.now() - start);
+    logRequest(req, res, 200, durationMs);
+
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${project.id}_${project.slug}.zip"`,
+      'Content-Length': zipBuffer.length,
+    });
+
+    return res.send(zipBuffer);
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'ZIP packaging failed: ' + err.message });
   }
-
-  const zipBuffer = await zip.generateAsync({ type: 'nodebuffer' });
-  const sanitizedTitle = project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || project.id;
-
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${sanitizedTitle}.zip"`);
-  res.send(zipBuffer);
-
-  const durationMs = Math.round(performance.now() - start);
-  logRequest(req, res, 200, durationMs);
 });
 
 // -----------------------------------------------------------------------------
-// 6. GET /api/v1/languages - List supported languages with counts
+// 6. GET /api/v1/languages - List supported languages
 // -----------------------------------------------------------------------------
 router.get('/languages', (req, res) => {
-  const start = performance.now();
-  const rows = db.prepare(`
-    SELECT language as name, language_id as id, count(*) as project_count
-    FROM projects
-    GROUP BY language, language_id
-    ORDER BY project_count DESC
-  `).all();
-
-  const durationMs = Math.round(performance.now() - start);
-  logRequest(req, res, 200, durationMs);
-
+  const rows = db.prepare('SELECT language, language_id, count(*) as count FROM projects GROUP BY language, language_id ORDER BY count DESC').all();
   res.json({
     success: true,
     total: rows.length,
-    languages: rows,
+    languages: rows.map(r => ({
+      name: r.language,
+      id: r.language_id,
+      project_count: r.count,
+    })),
   });
 });
 
 // -----------------------------------------------------------------------------
-// 7. GET /api/v1/categories - List categories with counts
+// 7. GET /api/v1/categories - List categories
 // -----------------------------------------------------------------------------
 router.get('/categories', (req, res) => {
-  const start = performance.now();
-  const rows = db.prepare(`
-    SELECT category as name, category_id as id, count(*) as project_count
-    FROM projects
-    GROUP BY category, category_id
-    ORDER BY project_count DESC
-  `).all();
-
-  const durationMs = Math.round(performance.now() - start);
-  logRequest(req, res, 200, durationMs);
-
+  const rows = db.prepare('SELECT category, category_id, count(*) as count FROM projects GROUP BY category, category_id ORDER BY count DESC').all();
   res.json({
     success: true,
     total: rows.length,
-    categories: rows,
+    categories: rows.map(r => ({
+      name: r.category,
+      id: r.category_id,
+      project_count: r.count,
+    })),
   });
 });
 
 // -----------------------------------------------------------------------------
-// 8. POST /api/v1/integrations/register - Register external application & generate key
+// 8. GET /api/v1/frameworks - List frameworks
+// -----------------------------------------------------------------------------
+router.get('/frameworks', (req, res) => {
+  const rows = db.prepare("SELECT framework, language, count(*) as count FROM projects WHERE framework IS NOT NULL AND framework != '' GROUP BY framework, language ORDER BY count DESC").all();
+  res.json({
+    success: true,
+    total: rows.length,
+    frameworks: rows.map(r => ({
+      name: r.framework,
+      language: r.language,
+      project_count: r.count,
+    })),
+  });
+});
+
+// -----------------------------------------------------------------------------
+// 9. POST /api/v1/integrations/register - Register client application & generate API key
 // -----------------------------------------------------------------------------
 router.post('/integrations/register', (req, res) => {
-  const start = performance.now();
-  const { app_name, contact_email, description, permissions } = req.body;
+  const { app_name, contact_email, description, permissions, rate_limit, expires_in_days } = req.body;
 
-  if (!app_name || app_name.trim().length < 2) {
-    return res.status(400).json({ success: false, error: 'Application name is required' });
+  if (!app_name || typeof app_name !== 'string' || app_name.trim() === '') {
+    return res.status(400).json({ success: false, error: 'app_name is required' });
   }
 
-  const clientId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-  const rawKey = `mrk_live_${crypto.randomBytes(24).toString('hex')}`;
-  const hash = crypto.createHash('sha256').update(rawKey).digest('hex');
-  const displayKey = `${rawKey.substring(0, 12)}••••••••••••${rawKey.slice(-4)}`;
+  const clientId = `client_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const rawApiKey = `mrk_live_${crypto.randomBytes(24).toString('hex')}`;
+  const apiKeyHash = crypto.createHash('sha256').update(rawApiKey).digest('hex');
+  const apiKeyDisplay = `${rawApiKey.substring(0, 12)}••••••••••••${rawApiKey.substring(rawApiKey.length - 4)}`;
+  const integrationId = `integ_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
-  const perms = permissions && Array.isArray(permissions) ? permissions : ['read:projects', 'read:files', 'download:projects', 'search:advanced'];
-  const integrationId = `integ_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const validPermissions = ['projects:read', 'files:read', 'downloads:read', 'languages:read', 'categories:read', 'stats:read'];
+  const perms = Array.isArray(permissions) ? permissions.filter(p => validPermissions.includes(p)) : validPermissions;
+
+  let expiresAt = null;
+  if (expires_in_days && Number(expires_in_days) > 0) {
+    expiresAt = new Date(Date.now() + Number(expires_in_days) * 86400000).toISOString();
+  }
 
   db.prepare(`
     INSERT INTO integrations (
       id, app_name, client_id, api_key_hash, api_key_display,
       contact_email, description, permissions, status,
-      total_requests, rate_limit, last_active_at, created_at
+      total_requests, rate_limit, expires_at, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     integrationId,
     app_name.trim(),
     clientId,
-    hash,
-    displayKey,
-    contact_email || 'developer@external-agent.io',
-    description || 'External AI Agent Integration',
+    apiKeyHash,
+    apiKeyDisplay,
+    contact_email || '',
+    description || '',
     JSON.stringify(perms),
     'active',
     0,
-    1000,
-    new Date().toISOString(),
+    rate_limit || 1000,
+    expiresAt,
     new Date().toISOString()
   );
 
-  const durationMs = Math.round(performance.now() - start);
-  logRequest(req, res, 201, durationMs);
-
   res.status(201).json({
     success: true,
-    message: 'External application registered successfully. Store the API key safely; it is only returned once.',
-    credentials: {
-      integration_id: integrationId,
+    message: 'Integration registered successfully. Store your API key securely — it will not be displayed again.',
+    integration: {
+      id: integrationId,
       app_name: app_name.trim(),
       client_id: clientId,
-      api_key: rawKey,
+      api_key: rawApiKey,
+      api_key_display: apiKeyDisplay,
       permissions: perms,
-      rate_limit: '1000 requests / hour',
       status: 'active',
-      header_example: `Authorization: Bearer ${rawKey}`,
+      expires_at: expiresAt,
     },
   });
 });
 
 // -----------------------------------------------------------------------------
-// 9. GET /api/v1/integrations/status - Status check for external agent key
+// 10. GET /api/v1/integrations/status - Current integration authentication status
 // -----------------------------------------------------------------------------
 router.get('/integrations/status', (req, res) => {
-  const start = performance.now();
   if (!req.agent) {
-    const durationMs = Math.round(performance.now() - start);
-    logRequest(req, res, 401, durationMs);
     return res.status(401).json({
       success: false,
-      error: 'Unauthorized. Provide X-API-Key or Authorization: Bearer <key> header.',
+      error: 'Unauthorized: Valid X-API-Key or Bearer token header is required.',
     });
   }
-
-  const durationMs = Math.round(performance.now() - start);
-  logRequest(req, res, 200, durationMs);
 
   res.json({
     success: true,
     connected: true,
-    app_name: req.agent.app_name,
-    client_id: req.agent.client_id,
-    status: req.agent.status,
-    total_requests: req.agent.total_requests,
-    rate_limit: req.agent.rate_limit,
-    permissions: JSON.parse(req.agent.permissions || '[]'),
-    last_active: req.agent.last_active_at,
-  });
-});
-
-// -----------------------------------------------------------------------------
-// ADMIN MANAGEMENT ENDPOINTS
-// -----------------------------------------------------------------------------
-
-router.get('/admin/integrations', (req, res) => {
-  const rows = db.prepare('SELECT id, app_name, client_id, api_key_display, contact_email, description, permissions, status, total_requests, rate_limit, last_active_at, created_at FROM integrations ORDER BY created_at DESC').all();
-  res.json({
-    success: true,
-    integrations: rows.map((r) => ({
-      ...r,
-      permissions: JSON.parse(r.permissions || '[]'),
-    })),
-  });
-});
-
-router.post('/admin/integrations/:id/revoke', (req, res) => {
-  db.prepare("UPDATE integrations SET status = 'revoked' WHERE id = ?").run(req.params.id);
-  res.json({ success: true, message: 'Integration revoked' });
-});
-
-router.post('/admin/integrations/:id/toggle', (req, res) => {
-  const agent = db.prepare('SELECT status FROM integrations WHERE id = ?').get(req.params.id);
-  if (!agent) return res.status(404).json({ success: false, error: 'Not found' });
-  const newStatus = agent.status === 'active' ? 'disabled' : 'active';
-  db.prepare('UPDATE integrations SET status = ? WHERE id = ?').run(newStatus, req.params.id);
-  res.json({ success: true, status: newStatus });
-});
-
-router.post('/admin/integrations/:id/regenerate', (req, res) => {
-  const rawKey = `mrk_live_${crypto.randomBytes(24).toString('hex')}`;
-  const hash = crypto.createHash('sha256').update(rawKey).digest('hex');
-  const displayKey = `${rawKey.substring(0, 12)}••••••••••••${rawKey.slice(-4)}`;
-
-  db.prepare('UPDATE integrations SET api_key_hash = ?, api_key_display = ? WHERE id = ?').run(
-    hash,
-    displayKey,
-    req.params.id
-  );
-
-  res.json({
-    success: true,
-    message: 'New API key generated. Store it securely.',
-    api_key: rawKey,
-    api_key_display: displayKey,
-  });
-});
-
-router.get('/admin/logs', (req, res) => {
-  const limit = Math.min(200, parseInt(req.query.limit) || 50);
-  const rows = db.prepare('SELECT * FROM api_request_logs ORDER BY timestamp DESC LIMIT ?').all(limit);
-  res.json({ success: true, logs: rows });
-});
-
-router.get('/admin/stats', (req, res) => {
-  const totalProjects = db.prepare('SELECT count(*) as count FROM projects').get().count;
-  const totalFiles = db.prepare('SELECT count(*) as count FROM project_files').get().count;
-  const totalIntegrations = db.prepare('SELECT count(*) as count FROM integrations').get().count;
-  const activeIntegrations = db.prepare("SELECT count(*) as count FROM integrations WHERE status = 'active'").get().count;
-  const totalLogs = db.prepare('SELECT count(*) as count FROM api_request_logs').get().count;
-  const avgLatencyRow = db.prepare('SELECT avg(latency_ms) as avg_latency FROM api_request_logs').get();
-
-  res.json({
-    success: true,
-    stats: {
-      total_projects: totalProjects,
-      total_source_files: totalFiles,
-      total_integrations: totalIntegrations,
-      active_integrations: activeIntegrations,
-      total_api_requests: totalLogs,
-      average_latency_ms: Math.round(avgLatencyRow?.avg_latency || 8),
+    integration: {
+      id: req.agent.id,
+      app_name: req.agent.app_name,
+      client_id: req.agent.client_id,
+      api_key_display: req.agent.api_key_display,
+      status: req.agent.status,
+      permissions: req.agent.permissions,
+      total_requests: req.agent.total_requests,
+      rate_limit: req.agent.rate_limit,
+      last_active_at: req.agent.last_active_at,
     },
   });
 });
 
-// Admin Project CRUD
-router.post('/admin/projects', (req, res) => {
-  const { title, language, category, framework, difficulty, description, files, installation, execution, dependencies } = req.body;
-  if (!title || !language || !category) {
-    return res.status(400).json({ success: false, error: 'Title, language, and category are required' });
-  }
+// -----------------------------------------------------------------------------
+// 11. ADMIN API KEY MANAGEMENT ENDPOINTS
+// -----------------------------------------------------------------------------
+router.get('/admin/keys', (req, res) => {
+  const keys = db.prepare('SELECT id, app_name, client_id, api_key_display, contact_email, description, permissions, status, total_requests, rate_limit, expires_at, last_active_at, created_at FROM integrations ORDER BY created_at DESC').all();
+  res.json({
+    success: true,
+    keys: keys.map(k => ({
+      ...k,
+      permissions: JSON.parse(k.permissions || '[]'),
+    })),
+  });
+});
 
-  const id = `proj_${language.toLowerCase().substring(0, 3)}_${Date.now()}`;
-  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+router.put('/admin/keys/:id/toggle', (req, res) => {
+  const { id } = req.params;
+  const current = db.prepare('SELECT status FROM integrations WHERE id = ?').get(id);
+  if (!current) return res.status(404).json({ success: false, error: 'Key not found' });
 
-  db.prepare(`
-    INSERT INTO projects (
-      id, title, slug, category, category_id, language, language_id,
-      framework, difficulty, description, full_description, folder_structure,
-      readme, stars, forks, views, dependencies, installation, execution,
-      tags, keywords, author_name, author_role, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10, 2, 50, ?, ?, ?, ?, ?, 'MR K Admin', 'Administrator', ?, ?)
-  `).run(
-    id,
-    title,
-    slug,
-    category,
-    category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    language,
-    language.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    framework || '',
-    difficulty || 'Intermediate',
-    description || '',
-    description || '',
-    '├── src/\n└── README.md',
-    `# ${title}\n\n${description}`,
-    JSON.stringify(dependencies || {}),
-    JSON.stringify(installation || ['npm install']),
-    JSON.stringify(execution || ['npm run dev']),
-    JSON.stringify([language.toLowerCase(), category.toLowerCase()]),
-    JSON.stringify([title, language, category]),
-    new Date().toISOString(),
-    new Date().toISOString()
+  const newStatus = current.status === 'active' ? 'disabled' : 'active';
+  db.prepare('UPDATE integrations SET status = ? WHERE id = ?').run(newStatus, id);
+  res.json({ success: true, status: newStatus });
+});
+
+router.post('/admin/keys/:id/regenerate', (req, res) => {
+  const { id } = req.params;
+  const existing = db.prepare('SELECT * FROM integrations WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ success: false, error: 'Key not found' });
+
+  const rawApiKey = `mrk_live_${crypto.randomBytes(24).toString('hex')}`;
+  const apiKeyHash = crypto.createHash('sha256').update(rawApiKey).digest('hex');
+  const apiKeyDisplay = `${rawApiKey.substring(0, 12)}••••••••••••${rawApiKey.substring(rawApiKey.length - 4)}`;
+
+  db.prepare('UPDATE integrations SET api_key_hash = ?, api_key_display = ?, status = ? WHERE id = ?').run(
+    apiKeyHash,
+    apiKeyDisplay,
+    'active',
+    id
   );
 
-  if (Array.isArray(files)) {
-    const insertFile = db.prepare('INSERT INTO project_files (id, project_id, path, name, content, language, size) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    for (const f of files) {
-      insertFile.run(
-        `${id}_${Math.random().toString(36).substring(2, 7)}`,
-        id,
-        f.path,
-        f.name || f.path.split('/').pop(),
-        f.content || '',
-        f.language || 'plaintext',
-        (f.content || '').length
-      );
-    }
-  }
-
-  res.status(201).json({ success: true, project_id: id, message: 'Project created successfully' });
-});
-
-router.delete('/admin/projects/:id', (req, res) => {
-  db.prepare('DELETE FROM projects WHERE id = ?').run(req.params.id);
-  db.prepare('DELETE FROM project_files WHERE project_id = ?').run(req.params.id);
-  res.json({ success: true, message: 'Project deleted' });
-});
-
-// Admin Backup & Restore
-router.get('/admin/backup', (req, res) => {
-  const projects = db.prepare('SELECT * FROM projects').all();
-  const fullProjects = projects.map((p) => {
-    const files = db.prepare('SELECT path, name, content, language, size FROM project_files WHERE project_id = ?').all(p.id);
-    return {
-      ...p,
-      dependencies: JSON.parse(p.dependencies || '{}'),
-      installation: JSON.parse(p.installation || '[]'),
-      execution: JSON.parse(p.execution || '[]'),
-      tags: JSON.parse(p.tags || '[]'),
-      keywords: JSON.parse(p.keywords || '[]'),
-      files,
-    };
+  res.json({
+    success: true,
+    api_key: rawApiKey,
+    api_key_display: apiKeyDisplay,
   });
-
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Content-Disposition', `attachment; filename="mrk_code_library_backup_${Date.now()}.json"`);
-  res.send(JSON.stringify(fullProjects, null, 2));
 });
 
-router.post('/admin/restore', (req, res) => {
-  const projects = req.body;
-  if (!Array.isArray(projects)) {
-    return res.status(400).json({ success: false, error: 'Expected JSON array of projects' });
+router.delete('/admin/keys/:id', (req, res) => {
+  const { id } = req.params;
+  db.prepare('DELETE FROM integrations WHERE id = ?').run(id);
+  res.json({ success: true, message: 'API Key revoked and permanently deleted' });
+});
+
+router.get('/admin/logs', (req, res) => {
+  const limit = Math.min(100, parseInt(req.query.limit) || 30);
+  const logs = db.prepare('SELECT * FROM api_request_logs ORDER BY timestamp DESC LIMIT ?').all(limit);
+  res.json({ success: true, logs });
+});
+
+// -----------------------------------------------------------------------------
+// 12. AUTHENTICATION (LOGIN, REGISTER, SESSION VERIFICATION)
+// -----------------------------------------------------------------------------
+router.post('/auth/login', (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password) {
+    return res.status(400).json({ success: false, error: 'Email and password are required' });
   }
 
-  // Insert or update projects
-  let count = 0;
-  for (const p of projects) {
-    if (!p.id || !p.title) continue;
-    db.prepare('DELETE FROM projects WHERE id = ?').run(p.id);
-    db.prepare('DELETE FROM project_files WHERE project_id = ?').run(p.id);
-
-    db.prepare(`
-      INSERT INTO projects (
-        id, title, slug, category, category_id, language, language_id,
-        framework, difficulty, description, full_description, folder_structure,
-        readme, stars, forks, views, dependencies, installation, execution,
-        tags, keywords, author_name, author_role, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      p.id,
-      p.title,
-      p.slug || p.id,
-      p.category || 'General',
-      p.categoryId || 'general',
-      p.language || 'Plain',
-      p.languageId || 'plain',
-      p.framework || '',
-      p.difficulty || 'Intermediate',
-      p.description || '',
-      p.fullDescription || p.description || '',
-      p.folderStructure || '',
-      p.readme || '',
-      p.stars || 0,
-      p.forks || 0,
-      p.views || 0,
-      JSON.stringify(p.dependencies || {}),
-      JSON.stringify(p.installation || []),
-      JSON.stringify(p.execution || []),
-      JSON.stringify(p.tags || []),
-      JSON.stringify(p.keywords || []),
-      p.author?.name || 'MR K Admin',
-      p.author?.role || 'Maintainer',
-      p.createdAt || new Date().toISOString(),
-      p.updatedAt || new Date().toISOString()
-    );
-
-    if (Array.isArray(p.files)) {
-      for (const f of p.files) {
-        db.prepare('INSERT INTO project_files (id, project_id, path, name, content, language, size) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-          `${p.id}_${Math.random().toString(36).substring(2, 7)}`,
-          p.id,
-          f.path,
-          f.name || f.path.split('/').pop(),
-          f.content || '',
-          f.language || 'plaintext',
-          (f.content || '').length
-        );
-      }
-    }
-    count++;
+  const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)').get(email, email);
+  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+    return res.status(401).json({ success: false, error: 'Invalid email or password' });
   }
 
-  res.json({ success: true, message: `Successfully restored ${count} projects` });
+  const token = jwt.sign(
+    { id: user.id, username: user.username, email: user.email, role: user.role },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+
+  res.json({
+    success: true,
+    token,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      full_name: user.full_name,
+    },
+  });
+});
+
+router.post('/auth/register', (req, res) => {
+  const { username, email, password, full_name } = req.body;
+  if (!username || !email || !password) {
+    return res.status(400).json({ success: false, error: 'Username, email, and password are required' });
+  }
+
+  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)').get(email, username);
+  if (existing) {
+    return res.status(409).json({ success: false, error: 'User with this email or username already exists' });
+  }
+
+  const id = `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const passwordHash = bcrypt.hashSync(password, 10);
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO users (id, username, email, password_hash, role, full_name, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'developer', ?, ?, ?)
+  `).run(id, username.trim(), email.trim(), passwordHash, full_name || username.trim(), now, now);
+
+  const token = jwt.sign({ id, username, email, role: 'developer' }, JWT_SECRET, { expiresIn: '7d' });
+
+  res.status(201).json({
+    success: true,
+    token,
+    user: { id, username, email, role: 'developer', full_name: full_name || username },
+  });
+});
+
+router.get('/auth/me', (req, res) => {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ success: false, error: 'No authorization token provided' });
+  }
+
+  try {
+    const decoded = jwt.verify(authHeader.substring(7), JWT_SECRET);
+    const user = db.prepare('SELECT id, username, email, role, full_name FROM users WHERE id = ?').get(decoded.id);
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+    res.json({ success: true, user });
+  } catch {
+    res.status(401).json({ success: false, error: 'Invalid or expired session token' });
+  }
 });
 
 export default router;
