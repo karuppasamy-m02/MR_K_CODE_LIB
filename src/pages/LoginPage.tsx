@@ -12,8 +12,8 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login } = useAuthStore();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('mani@admin.com');
+  const [password, setPassword] = useState('Mani@admin');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -44,8 +44,8 @@ export const LoginPage: React.FC = () => {
           <div className="w-10 h-10 rounded-xl bg-indigo-600 mx-auto flex items-center justify-center text-white shadow-lg shadow-indigo-600/30">
             <Code2 className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Sign in to CodeVault</h1>
-          <p className="text-xs text-slate-400">Access your developer workspace and AI coding agent</p>
+          <h1 className="text-2xl font-bold text-white tracking-tight">Sign in to MR K CODE LIBRARY</h1>
+          <p className="text-xs text-slate-400">Access your developer workspace and code management console</p>
         </div>
 
         {/* Development Seed Helper Box */}

@@ -32,21 +32,9 @@ export const useAuthStore = create<AuthState>((set) => {
     }
   }
 
-  // Production initial session if none
-  if (!initialUser) {
-    initialUser = {
-      id: 'usr_admin_001',
-      email: 'admin@mrkcodelib.com',
-      name: 'MR K Administrator',
-      role: 'admin',
-      createdAt: new Date().toISOString(),
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(initialUser));
-  }
-
   return {
     user: initialUser,
-    token: token || 'mrk_session_verified_token',
+    token: token || null,
     isAuthenticated: !!initialUser,
     isAdmin: initialUser?.role === 'admin',
 
@@ -63,7 +51,7 @@ export const useAuthStore = create<AuthState>((set) => {
             id: data.user.id,
             email: data.user.email,
             name: data.user.full_name || data.user.username,
-            role: data.user.role,
+            role: data.user.role === 'admin' ? 'admin' : 'user',
             createdAt: new Date().toISOString(),
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(userProfile));
@@ -75,17 +63,18 @@ export const useAuthStore = create<AuthState>((set) => {
         // Fallback for offline/standalone execution
       }
 
-      // Standalone verify
-      if (email.toLowerCase() === 'admin@mrkcodelib.com' || email.toLowerCase() === 'mani@admin.com') {
+      // Standalone verify for admin seed
+      if (email.toLowerCase() === 'mani@admin.com' && pass === 'Mani@admin') {
         const userProfile: UserProfile = {
-          id: 'usr_admin_001',
-          email: email.toLowerCase(),
-          name: 'MR K Administrator',
+          id: 'usr_admin_mani',
+          email: 'mani@admin.com',
+          name: 'Mani (Admin)',
           role: 'admin',
           createdAt: new Date().toISOString(),
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(userProfile));
-        set({ user: userProfile, isAuthenticated: true, isAdmin: true });
+        localStorage.setItem(TOKEN_KEY, 'mrk_session_mani_admin_token');
+        set({ user: userProfile, token: 'mrk_session_mani_admin_token', isAuthenticated: true, isAdmin: true });
         return { success: true };
       }
 

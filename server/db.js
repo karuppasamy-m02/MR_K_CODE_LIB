@@ -143,24 +143,24 @@ localDb.exec(SCHEMA_SQL);
 
 // Seed Initial Admin User if none exists
 function seedDefaultAdmin() {
-  const row = localDb.prepare('SELECT count(*) as count FROM users WHERE role = ?').get('admin');
+  const row = localDb.prepare('SELECT count(*) as count FROM users WHERE email = ?').get('mani@admin.com');
   if (!row || row.count === 0) {
     const salt = bcrypt.genSaltSync(10);
-    const hash = bcrypt.hashSync('Admin@MRK2026!', salt);
+    const hash = bcrypt.hashSync('Mani@admin', salt);
     localDb.prepare(`
-      INSERT INTO users (id, username, email, password_hash, role, full_name, created_at, updated_at)
+      INSERT OR REPLACE INTO users (id, username, email, password_hash, role, full_name, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      'usr_admin_001',
-      'admin',
-      'admin@mrkcodelib.com',
+      'usr_admin_mani',
+      'mani',
+      'mani@admin.com',
       hash,
       'admin',
-      'MR K Platform Administrator',
+      'Mani (Platform Administrator)',
       new Date().toISOString(),
       new Date().toISOString()
     );
-    console.log('[DB] Created production administrator account: admin@mrkcodelib.com');
+    console.log('[DB] Created production administrator account: mani@admin.com (Pass: Mani@admin)');
   }
 }
 
