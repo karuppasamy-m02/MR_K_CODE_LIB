@@ -1,139 +1,106 @@
 // =========================================================================
-// Web Development Library Page (/library/web-development)
-// 400+ Web Projects & 120+ Login/Authentication UI Templates with Style Filters
+// MR K CODE LIBRARY 4.0 - WEB DEVELOPMENT RESOURCE PLATFORM
+// 1,000+ Web Development Resources across all 16 Category Ecosystems:
+// HTML, CSS, JavaScript, Bootstrap 5, Tailwind CSS, React, TypeScript, Next.js,
+// UI Components, Animations, Complete Websites, Auth UI, APIs, Utilities, etc.
 // =========================================================================
 
 import React, { useState, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useProjectStore } from '../store/useProjectStore';
 import { ProjectCard } from '../components/projects/ProjectCard';
 import { ProjectModal } from '../components/projects/ProjectModal';
 import { ProjectRecord } from '../types';
 import {
   Globe,
+  Code2,
+  FileCode,
+  Layout,
+  Palette,
+  Terminal,
+  Cpu,
+  Sparkles,
   Lock,
   Layers,
-  Palette,
-  Layout,
   Search,
   Filter,
   ArrowUpDown,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
   CheckCircle2,
   X,
+  Play,
 } from 'lucide-react';
 
-const SUBCATEGORIES = [
-  'All Web Projects',
-  'Login Pages',
-  'Signup Pages',
-  'Authentication UI',
-  'Landing Pages',
-  'Portfolio Websites',
-  'Admin Dashboards',
-  'E-commerce',
-  'Web Applications',
-  'UI Components',
-  'React Projects',
-  'HTML/CSS Projects',
-  'JavaScript Projects',
+const RESOURCE_CATEGORIES = [
+  'All 16 Categories',
+  'HTML Resources',
+  'CSS Resources',
+  'JavaScript',
+  'Bootstrap',
+  'Tailwind CSS',
+  'React',
+  'TypeScript',
+  'Next.js',
+  'UI Component Library',
+  'Animations and Effects',
+  'Complete Website Projects',
+  'Authentication and Security UI',
+  'API and Web Integration',
+  'Frontend Tools and Utilities',
+  'Responsive Design',
+  'Development Resources',
 ];
 
-const DESIGN_STYLES = [
-  'All Styles',
-  'Minimal',
-  'Modern',
-  'Glassmorphism',
-  'Neumorphism',
-  'Gradient',
-  'Dark',
-  'Light',
-  'Corporate',
-  'Creative',
-  'Animated',
-  'Split-screen',
-  'Material-inspired',
+const RESOURCE_TYPES = [
+  { id: 'all', label: 'All Types' },
+  { id: 'project', label: 'Full Projects' },
+  { id: 'component', label: 'UI Components' },
+  { id: 'snippet', label: 'Code Snippets' },
 ];
 
 export const WebDevelopmentLibraryPage: React.FC = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, favorites, toggleFavorite } = useProjectStore();
 
-  const [activeSubcategory, setActiveSubcategory] = useState<string>('All Web Projects');
-  const [selectedStyle, setSelectedStyle] = useState<string>('All Styles');
-  const [selectedTheme, setSelectedTheme] = useState<string>('all');
+  const [activeCategory, setActiveCategory] = useState<string>('All 16 Categories');
+  const [activeType, setActiveType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'stars' | 'newest' | 'views' | 'title'>('stars');
   const [page, setPage] = useState<number>(1);
   const pageSize = 18;
 
-  const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
+  const [activeModalProject, setActiveModalProject] = useState<ProjectRecord | null>(null);
 
-  // Filter Web Development projects only
-  const webProjects = useMemo(() => {
+  // Filter Web Development resources and projects
+  const webResources = useMemo(() => {
     return projects.filter(
-      (p) => p.category === 'Web Development' || (p as any).categoryId === 'web-development'
+      (p) =>
+        p.id.startsWith('mrk_res_') ||
+        p.id.startsWith('mrk_web_') ||
+        p.id.startsWith('mrk_auth_') ||
+        p.category === 'Web Development' ||
+        (p as any).categoryId === 'web-development' ||
+        RESOURCE_CATEGORIES.includes(p.category)
     );
   }, [projects]);
 
-  // Apply Subcategory, Design Style, Search, and Theme filters
-  const filteredWebProjects = useMemo(() => {
-    let list = [...webProjects];
+  // Combined Filters: Category + Resource Type + Search Query + Sorting
+  const filteredResources = useMemo(() => {
+    let list = [...webResources];
 
-    if (activeSubcategory !== 'All Web Projects') {
-      if (activeSubcategory === 'Login Pages') {
-        list = list.filter(
-          (p) =>
-            p.title.toLowerCase().includes('login') ||
-            p.description.toLowerCase().includes('login') ||
-            (p as any).subcategoryId === 'authentication-ui'
-        );
-      } else if (activeSubcategory === 'Signup Pages') {
-        list = list.filter(
-          (p) =>
-            p.title.toLowerCase().includes('signup') ||
-            p.title.toLowerCase().includes('register') ||
-            p.description.toLowerCase().includes('signup')
-        );
-      } else if (activeSubcategory === 'Authentication UI') {
-        list = list.filter(
-          (p) =>
-            (p as any).subcategory === 'Authentication UI' ||
-            (p as any).subcategoryId === 'authentication-ui'
-        );
-      } else if (activeSubcategory === 'React Projects') {
-        list = list.filter((p) => p.language.toLowerCase() === 'react');
-      } else if (activeSubcategory === 'HTML/CSS Projects') {
-        list = list.filter(
-          (p) => p.language.toLowerCase() === 'html' || p.language.toLowerCase() === 'css'
-        );
-      } else if (activeSubcategory === 'JavaScript Projects') {
-        list = list.filter((p) => p.language.toLowerCase() === 'javascript');
-      } else {
-        list = list.filter(
-          (p) =>
-            (p as any).subcategory?.toLowerCase() === activeSubcategory.toLowerCase() ||
-            (p as any).subcategoryId === activeSubcategory.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-        );
-      }
-    }
-
-    if (selectedStyle !== 'All Styles') {
+    if (activeCategory !== 'All 16 Categories') {
       list = list.filter(
         (p) =>
-          (p as any).designStyle?.toLowerCase() === selectedStyle.toLowerCase() ||
-          p.tags?.some((t) => t.toLowerCase() === selectedStyle.toLowerCase()) ||
-          p.title.toLowerCase().includes(selectedStyle.toLowerCase())
+          p.category.toLowerCase() === activeCategory.toLowerCase() ||
+          (p as any).subcategory?.toLowerCase() === activeCategory.toLowerCase()
       );
     }
 
-    if (selectedTheme !== 'all') {
-      list = list.filter(
-        (p) => (p as any).colorTheme?.toLowerCase() === selectedTheme.toLowerCase()
-      );
+    if (activeType !== 'all') {
+      list = list.filter((p) => (p as any).resourceType === activeType);
     }
 
     if (searchQuery.trim() !== '') {
@@ -142,8 +109,8 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
         (p) =>
           p.title.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
-          p.tags?.some((t) => t.toLowerCase().includes(q)) ||
-          p.framework?.toLowerCase().includes(q)
+          p.framework?.toLowerCase().includes(q) ||
+          p.tags?.some((t) => t.toLowerCase().includes(q))
       );
     }
 
@@ -154,65 +121,57 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
     else if (sortBy === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
 
     return list;
-  }, [webProjects, activeSubcategory, selectedStyle, selectedTheme, searchQuery, sortBy]);
+  }, [webResources, activeCategory, activeType, searchQuery, sortBy]);
 
-  const totalPages = Math.ceil(filteredWebProjects.length / pageSize) || 1;
-  const paginatedProjects = filteredWebProjects.slice((page - 1) * pageSize, page * pageSize);
+  const totalPages = Math.ceil(filteredResources.length / pageSize) || 1;
+  const paginatedList = filteredResources.slice((page - 1) * pageSize, page * pageSize);
 
-  const authCount = useMemo(
-    () =>
-      webProjects.filter(
-        (p) =>
-          (p as any).subcategory === 'Authentication UI' ||
-          (p as any).subcategoryId === 'authentication-ui'
-      ).length,
-    [webProjects]
+  const previewCount = useMemo(
+    () => webResources.filter((r) => (r as any).isPreviewReady).length,
+    [webResources]
   );
 
   return (
     <div className="space-y-6">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-indigo-950/40 via-[#111520] to-[#0A0D14] border border-[#232936] rounded-2xl p-6 sm:p-8">
-        <div className="relative z-10 max-w-3xl space-y-3">
+      {/* V4 Platform Header */}
+      <div className="relative overflow-hidden bg-gradient-to-r from-indigo-950/40 via-[#111520] to-[#0A0D14] border border-[#232936] rounded-2xl p-6 sm:p-8 shadow-2xl">
+        <div className="relative z-10 max-w-4xl space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-mono">
             <Globe className="w-3.5 h-3.5" />
-            <span>Dedicated Web Development Hub • 400+ Verified Projects</span>
+            <span>MR K Web Development 4.0 • 1,000+ Verified Resources</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            Web Development & Authentication UI Library
+            Web Development Resource & Component Platform
           </h1>
 
-          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            Production-tested UI templates, 120+ visual login and authentication interfaces, responsive SaaS landing pages, admin dashboards, and modular web components with live Monaco editor views and ZIP exports.
+          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-3xl">
+            A comprehensive ecosystem of complete website projects, Bootstrap 5 templates, Tailwind components, React hooks, Next.js App Router patterns, TypeScript architectures, animations, and reusable code snippets with live isolated previews.
           </p>
 
-          <div className="flex flex-wrap gap-4 pt-2 text-xs font-mono text-slate-300">
-            <div className="flex items-center gap-1.5 bg-[#0B0F17]/80 px-3 py-1 rounded-lg border border-[#232936]">
-              <Lock className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{authCount} Login & Auth Templates</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0F17]/80 px-3 py-1 rounded-lg border border-[#232936]">
-              <Layers className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{webProjects.length} Total Web Projects</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0F17]/80 px-3 py-1 rounded-lg border border-[#232936]">
-              <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />
-              <span>HTML5 • CSS3 • React • TypeScript</span>
-            </div>
+          <div className="flex flex-wrap gap-3 pt-2 text-xs font-mono">
+            <span className="px-3 py-1 rounded-lg bg-[#0A0D14] border border-[#232936] text-slate-300">
+              Total Resources: <strong className="text-white">{webResources.length}</strong>
+            </span>
+            <span className="px-3 py-1 rounded-lg bg-[#0A0D14] border border-[#232936] text-emerald-400">
+              Live Preview Ready: <strong>{previewCount}</strong>
+            </span>
+            <span className="px-3 py-1 rounded-lg bg-[#0A0D14] border border-[#232936] text-amber-400">
+              16 Comprehensive Categories
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Subcategory Navigation Pills */}
+      {/* 16 Category Navigation Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-        {SUBCATEGORIES.map((sub) => {
-          const isActive = activeSubcategory === sub;
+        {RESOURCE_CATEGORIES.map((cat) => {
+          const isActive = activeCategory === cat;
           return (
             <button
-              key={sub}
+              key={cat}
               onClick={() => {
-                setActiveSubcategory(sub);
+                setActiveCategory(cat);
                 setPage(1);
               }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
@@ -221,20 +180,20 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
                   : 'bg-[#111520] text-slate-400 hover:text-slate-200 border border-[#232936] hover:bg-slate-800'
               }`}
             >
-              {sub}
+              {cat}
             </button>
           );
         })}
       </div>
 
-      {/* Filter Toolbar (Search + Design Style + Theme + Sort) */}
+      {/* Filter & Search Toolbar */}
       <div className="bg-[#111520] border border-[#232936] rounded-xl p-4 shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <div className="relative flex-1 w-full">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
-              placeholder="Search login styles, landing pages, dashboards, UI components..."
+              placeholder="Search Bootstrap, Tailwind, React, HTML5, animations, or utilities..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -252,85 +211,58 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-[#0A0D14] border border-[#232936] px-3 py-2 rounded-lg">
-              <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer font-mono"
+          {/* Resource Type Switcher (Projects, Components, Snippets) */}
+          <div className="flex items-center bg-[#0A0D14] p-1 rounded-lg border border-[#232936] w-full sm:w-auto">
+            {RESOURCE_TYPES.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => {
+                  setActiveType(t.id);
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded text-xs font-mono transition-colors cursor-pointer ${
+                  activeType === t.id ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-400 hover:text-white'
+                }`}
               >
-                <option value="stars" className="bg-[#111520]">Most Popular (Stars)</option>
-                <option value="newest" className="bg-[#111520]">Newest Releases</option>
-                <option value="views" className="bg-[#111520]">Most Viewed</option>
-                <option value="title" className="bg-[#111520]">Alphabetical (A-Z)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Visual Design Style Filter Selector */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#232936]">
-          <div>
-            <label className="block text-[11px] font-mono text-slate-400 mb-1 flex items-center gap-1">
-              <Palette className="w-3 h-3 text-indigo-400" /> Design Style (Login & UI Templates)
-            </label>
-            <select
-              value={selectedStyle}
-              onChange={(e) => {
-                setSelectedStyle(e.target.value);
-                setPage(1);
-              }}
-              className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-2 outline-none focus:border-indigo-500/60 cursor-pointer font-mono"
-            >
-              {DESIGN_STYLES.map((style) => (
-                <option key={style} value={style} className="bg-[#111520]">
-                  {style}
-                </option>
-              ))}
-            </select>
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          <div>
-            <label className="block text-[11px] font-mono text-slate-400 mb-1 flex items-center gap-1">
-              <Layout className="w-3 h-3 text-emerald-400" /> Color Theme
-            </label>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-[#0A0D14] border border-[#232936] px-3 py-2 rounded-lg w-full sm:w-auto">
+            <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
             <select
-              value={selectedTheme}
-              onChange={(e) => {
-                setSelectedTheme(e.target.value);
-                setPage(1);
-              }}
-              className="w-full bg-[#0A0D14] border border-[#232936] text-xs text-slate-200 rounded-lg px-3 py-2 outline-none focus:border-indigo-500/60 cursor-pointer font-mono"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer font-mono"
             >
-              <option value="all">All Color Themes</option>
-              <option value="dark" className="bg-[#111520]">Dark Theme</option>
-              <option value="light" className="bg-[#111520]">Light Theme</option>
-              <option value="gradient" className="bg-[#111520]">Gradient Theme</option>
-              <option value="modern" className="bg-[#111520]">Modern Contrast</option>
+              <option value="stars" className="bg-[#111520]">Most Popular (Stars)</option>
+              <option value="newest" className="bg-[#111520]">Newest Additions</option>
+              <option value="views" className="bg-[#111520]">Most Viewed</option>
+              <option value="title" className="bg-[#111520]">Alphabetical (A-Z)</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* Grid of Projects */}
-      {paginatedProjects.length === 0 ? (
+      {/* Resources Grid */}
+      {paginatedList.length === 0 ? (
         <div className="p-12 text-center bg-[#111520] border border-[#232936] rounded-xl">
           <Layers className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-lg font-semibold text-white">No matching Web Development projects found</h3>
+          <h3 className="text-lg font-semibold text-white">No matching resources found</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
-            Try adjusting your subcategory, design style, or search terms.
+            Try adjusting your search criteria, category selection, or resource type filter.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {paginatedProjects.map((project) => (
+          {paginatedList.map((resource) => (
             <ProjectCard
-              key={project.id}
-              project={project}
-              isFavorite={favorites.includes(project.id)}
+              key={resource.id}
+              project={resource}
+              isFavorite={favorites.includes(resource.id)}
               onToggleFavorite={toggleFavorite}
-              onOpenDetails={setActiveProject}
+              onOpenDetails={() => navigate(`/projects/${resource.id}`)}
             />
           ))}
         </div>
@@ -341,7 +273,7 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
         <div className="flex items-center justify-between pt-6 border-t border-[#232936] text-xs font-mono text-slate-400 select-none">
           <div>
             Showing {(page - 1) * pageSize + 1} -{' '}
-            {Math.min(page * pageSize, filteredWebProjects.length)} of {filteredWebProjects.length} web projects
+            {Math.min(page * pageSize, filteredResources.length)} of {filteredResources.length} resources
           </div>
 
           <div className="flex items-center gap-2">
@@ -368,14 +300,14 @@ export const WebDevelopmentLibraryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Details Modal */}
-      {activeProject && (
+      {/* Modal */}
+      {activeModalProject && (
         <ProjectModal
-          isOpen={!!activeProject}
-          project={activeProject}
-          isFavorite={favorites.includes(activeProject.id)}
+          isOpen={!!activeModalProject}
+          project={activeModalProject}
+          isFavorite={favorites.includes(activeModalProject.id)}
           onToggleFavorite={toggleFavorite}
-          onClose={() => setActiveProject(null)}
+          onClose={() => setActiveModalProject(null)}
         />
       )}
     </div>

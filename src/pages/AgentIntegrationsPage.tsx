@@ -24,6 +24,18 @@ import { useIntegrationStore } from '../store/useIntegrationStore';
 import { copyToClipboard } from '../utils/zipExporter';
 import { AgentIntegration } from '../types';
 
+const AVAILABLE_PERMISSIONS = [
+  { id: 'projects:read', label: 'projects:read', desc: 'Read multi-language catalog projects & metadata' },
+  { id: 'resources:read', label: 'resources:read', desc: 'Query 1,430+ Web Development resource suite' },
+  { id: 'snippets:read', label: 'snippets:read', desc: 'Access reusable code snippets collection' },
+  { id: 'components:read', label: 'components:read', desc: 'Access UI Component Library records' },
+  { id: 'files:read', label: 'files:read', desc: 'Fetch source code files & folder structures' },
+  { id: 'downloads:read', label: 'downloads:read', desc: 'Stream native ZIP archives for projects & resources' },
+  { id: 'previews:read', label: 'previews:read', desc: 'Access isolated sandbox HTML preview runtimes' },
+  { id: 'categories:read', label: 'categories:read', desc: 'Query 16 web development resource categories' },
+  { id: 'documentation:read', label: 'documentation:read', desc: 'Access developer documentation & guides' },
+];
+
 export const AgentIntegrationsPage: React.FC = () => {
   const {
     integrations,
@@ -41,6 +53,7 @@ export const AgentIntegrationsPage: React.FC = () => {
   const [appName, setAppName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedPerms, setSelectedPerms] = useState<string[]>(AVAILABLE_PERMISSIONS.map(p => p.id));
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -56,14 +69,32 @@ export const AgentIntegrationsPage: React.FC = () => {
       app_name: appName.trim(),
       contact_email: contactEmail.trim(),
       description: description.trim(),
+      permissions: selectedPerms,
     });
 
-    if (res?.credentials?.api_key) {
-      setNewlyCreatedKey(res.credentials.api_key);
+    const createdKey = res?.integration?.api_key || res?.credentials?.api_key || res?.api_key;
+    if (createdKey) {
+      setNewlyCreatedKey(createdKey);
       setAppName('');
       setContactEmail('');
       setDescription('');
+      setSelectedPerms(AVAILABLE_PERMISSIONS.map(p => p.id));
+      setIsRegistering(false);
     }
+  };
+
+  const togglePermission = (permId: string) => {
+    setSelectedPerms(prev =>
+      prev.includes(permId) ? prev.filter(p => p !== permId) : [...prev, permId]
+    );
+  };
+
+  const selectAllPermissions = () => {
+    setSelectedPerms(AVAILABLE_PERMISSIONS.map(p => p.id));
+  };
+
+  const clearAllPermissions = () => {
+    setSelectedPerms([]);
   };
 
   const handleCopyNewKey = async () => {
@@ -359,12 +390,66 @@ export const AgentIntegrationsPage: React.FC = () => {
               <div>
                 <label className="block text-xs font-mono text-slate-400 mb-1">Description</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   placeholder="What will this AI agent or tool use the Code Library for?"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full bg-[#0A0D14] border border-[#232936] rounded-lg p-3 text-xs text-white outline-none focus:border-indigo-500/60 font-mono resize-none"
+                  className="w-full bg-[#0A0D14] border border-[#232936] rounded-lg p-2.5 text-xs text-white outline-none focus:border-indigo-500/60 font-mono resize-none"
                 />
+              </div>
+
+              {/* Scope & Permissions Selector */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-mono text-slate-400 font-semibold">
+                    API Scopes & Permissions ({selectedPerms.length}/{AVAILABLE_PERMISSIONS.length})
+                  </label>
+                  <div className="flex items-center gap-2 text-[10px] font-mono">
+                    <button
+                      type="button"
+                      onClick={selectAllPermissions}
+                      className="text-indigo-400 hover:text-indigo-300 underline"
+                    >
+                      Select All
+                    </button>
+                    <span className="text-slate-600">|</span>
+                    <button
+                      type="button"
+                      onClick={clearAllPermissions}
+                      className="text-slate-500 hover:text-slate-400 underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto bg-[#0A0D14] border border-[#232936] rounded-lg p-2.5">
+                  {AVAILABLE_PERMISSIONS.map((perm) => {
+                    const isChecked = selectedPerms.includes(perm.id);
+                    return (
+                      <label
+                        key={perm.id}
+                        onClick={() => togglePermission(perm.id)}
+                        className={`flex items-start gap-2 p-1.5 rounded cursor-pointer transition-colors text-xs font-mono ${
+                          isChecked ? 'bg-indigo-500/10 text-white' : 'text-slate-400 hover:bg-[#141A28]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {}} // handled by label onClick
+                          className="mt-0.5 rounded border-slate-700 text-indigo-600 focus:ring-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <span className={`font-bold ${isChecked ? 'text-indigo-300' : 'text-slate-300'}`}>
+                            {perm.label}
+                          </span>
+                          <p className="text-[10px] text-slate-500 truncate">{perm.desc}</p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-[#232936]">

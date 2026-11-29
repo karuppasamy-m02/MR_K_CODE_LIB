@@ -36,6 +36,123 @@ interface EndpointSpec {
 const ENDPOINTS: EndpointSpec[] = [
   {
     method: 'POST',
+    path: '/api/v1/resources/search',
+    summary: 'Search Web Development Resource Suite',
+    description: 'Structured search endpoint specifically designed for external AI agents querying the 1,430+ Web Development resource suite. Filters by category, subcategory, keywords, type (project/component/snippet), and returns complete files, preview HTML, and metadata.',
+    authRequired: true,
+    sampleBody: {
+      action: 'search_resources',
+      category: 'Bootstrap 5 Resources',
+      keywords: ['navbar', 'sidebar', 'responsive'],
+      type: 'component',
+      limit: 5,
+    },
+    sampleResponse: {
+      success: true,
+      action: 'search_resources',
+      total_matches: 5,
+      latency_ms: 8,
+      results: [
+        {
+          id: 'mrk_res_bs5_001',
+          title: 'Bootstrap 5 Responsive Dark Navbar Component',
+          slug: 'bootstrap-5-responsive-dark-navbar-component',
+          category: 'Bootstrap 5 Resources',
+          subcategory: 'Navbar & Navigation',
+          resource_type: 'component',
+          language: 'HTML',
+          framework: 'Bootstrap 5.3',
+          difficulty: 'Beginner',
+          is_preview_ready: true,
+          files: [
+            { path: 'index.html', content: '<nav class="navbar navbar-expand-lg navbar-dark bg-dark">...</nav>' }
+          ],
+        },
+      ],
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/resources',
+    summary: 'Query Unified Web Development Resources',
+    description: 'Query and filter the entire 1,430+ Web Development Resource suite across all 16 categories, resource types (projects, components, snippets), and frameworks.',
+    authRequired: true,
+    sampleResponse: {
+      success: true,
+      page: 1,
+      limit: 20,
+      total: 1430,
+      total_pages: 72,
+      latency_ms: 10,
+      results: [
+        {
+          id: 'mrk_res_bs5_001',
+          title: 'Bootstrap 5 Responsive Dark Navbar Component',
+          category: 'Bootstrap 5 Resources',
+          resource_type: 'component',
+          is_preview_ready: true,
+        },
+      ],
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/snippets',
+    summary: 'List Reusable Code Snippets',
+    description: 'Direct convenience endpoint returning high-quality, reusable utility snippets across CSS, JavaScript, TypeScript, and HTML.',
+    authRequired: true,
+    sampleResponse: {
+      success: true,
+      count: 20,
+      snippets: [
+        {
+          id: 'mrk_res_css_001',
+          title: 'CSS Modern Flexbox Holy Grail Layout Snippet',
+          category: 'CSS Resources',
+          language: 'CSS',
+        },
+      ],
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/components',
+    summary: 'List UI Component Library Records',
+    description: 'Fetches isolated, plug-and-play UI components (buttons, modals, navbars, cards, accordions, data tables).',
+    authRequired: true,
+    sampleResponse: {
+      success: true,
+      count: 20,
+      components: [
+        {
+          id: 'mrk_res_uic_001',
+          title: 'Accessible Accessible Modal Dialog with Focus Trap',
+          category: 'UI Component Library',
+          framework: 'Vanilla JS / Accessible HTML5',
+        },
+      ],
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/documentation',
+    summary: 'Retrieve Platform Development Guides',
+    description: 'Retrieves developer documentation, architectural patterns, and integration guides stored in the library.',
+    authRequired: true,
+    sampleResponse: {
+      success: true,
+      count: 30,
+      documentation: [
+        {
+          id: 'mrk_res_dev_001',
+          title: 'Modern Web Architecture and Scalability Best Practices',
+          content: '# Modern Web Architecture...',
+        },
+      ],
+    },
+  },
+  {
+    method: 'POST',
     path: '/api/v1/projects/search',
     summary: 'AI Agent Structured Project Search',
     description: 'Primary structured endpoint for external AI agents (Cursor, Claude Code, AutoGPT). Matches language, category, and keywords, returning complete source code files, dependencies, and instructions.',
@@ -90,8 +207,8 @@ const ENDPOINTS: EndpointSpec[] = [
       success: true,
       page: 1,
       limit: 20,
-      total: 520,
-      total_pages: 26,
+      total: 1000,
+      total_pages: 50,
       latency_ms: 8,
       results: [
         {
@@ -139,6 +256,14 @@ const ENDPOINTS: EndpointSpec[] = [
   },
   {
     method: 'GET',
+    path: '/api/v1/projects/:id/preview',
+    summary: 'Get Isolated HTML Sandbox Preview',
+    description: 'Returns the isolated, executable preview HTML for client-side rendering in iframe sandboxes.',
+    authRequired: false,
+    sampleResponse: '<html>...sandboxed live application...</html>',
+  },
+  {
+    method: 'GET',
     path: '/api/v1/projects/:id/download',
     summary: 'Download Project ZIP Archive',
     description: 'Streams the complete project source files as a native .zip archive attachment directly to external agents or curl.',
@@ -155,8 +280,8 @@ const ENDPOINTS: EndpointSpec[] = [
       success: true,
       total: 20,
       languages: [
-        { name: 'Python', id: 'python', project_count: 26 },
-        { name: 'React', id: 'react', project_count: 26 },
+        { name: 'Python', id: 'python', project_count: 150 },
+        { name: 'React', id: 'react', project_count: 150 },
       ],
     },
   },
@@ -164,14 +289,14 @@ const ENDPOINTS: EndpointSpec[] = [
     method: 'GET',
     path: '/api/v1/categories',
     summary: 'List Project Categories',
-    description: 'Returns all 20 architectural categories with available project counts.',
+    description: 'Returns all architectural categories with available project counts.',
     authRequired: false,
     sampleResponse: {
       success: true,
       total: 20,
       categories: [
-        { name: 'AI & Machine Learning', id: 'ai-ml', project_count: 26 },
-        { name: 'Web Development', id: 'web-dev', project_count: 26 },
+        { name: 'Web Development', id: 'web-dev', project_count: 1430 },
+        { name: 'AI & Machine Learning', id: 'ai-ml', project_count: 50 },
       ],
     },
   },
@@ -185,14 +310,16 @@ const ENDPOINTS: EndpointSpec[] = [
       app_name: 'Cursor IDE Agent Extension',
       contact_email: 'dev@external-agent.org',
       description: 'Automated retrieval of production templates into editor.',
+      permissions: ['projects:read', 'resources:read', 'snippets:read', 'components:read', 'files:read', 'downloads:read', 'previews:read', 'categories:read', 'documentation:read'],
     },
     sampleResponse: {
       success: true,
-      credentials: {
+      integration: {
+        id: 'integ_171128_abc',
         app_name: 'Cursor IDE Agent Extension',
         client_id: 'client_171128_abc',
         api_key: 'mrk_live_4f89d... (Shown once)',
-        rate_limit: '1000 requests / hour',
+        permissions: ['projects:read', 'resources:read', 'files:read'],
       },
     },
   },
@@ -205,9 +332,12 @@ const ENDPOINTS: EndpointSpec[] = [
     sampleResponse: {
       success: true,
       connected: true,
-      app_name: 'External AI Coding Agent (Default)',
-      rate_limit: 5000,
-      permissions: ['read:projects', 'read:files', 'download:projects', 'search:advanced'],
+      integration: {
+        id: 'integ_agent_primary',
+        app_name: 'External AI Coding Agent',
+        status: 'active',
+        permissions: ['projects:read', 'resources:read', 'files:read', 'downloads:read'],
+      },
     },
   },
 ];
@@ -390,7 +520,7 @@ console.log(data);
         {/* Left Column: Endpoints Menu (4 cols) */}
         <div className="lg:col-span-4 space-y-2">
           <div className="text-[11px] font-mono uppercase text-slate-500 px-1 font-semibold">
-            All 9 REST Endpoints
+            All {ENDPOINTS.length} REST Endpoints
           </div>
 
           <div className="space-y-1.5">

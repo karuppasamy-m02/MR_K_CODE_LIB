@@ -55,6 +55,12 @@ if (fs.existsSync(distPath)) {
   });
 }
 
+// Global JSON error handler
+app.use((err, req, res, next) => {
+  console.error('API Error:', err);
+  res.status(500).json({ success: false, error: err.message || 'Internal Server Error' });
+});
+
 // Only start listening when executed directly, not when imported as a serverless function module
 if (process.env.VERCEL !== '1' && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
   app.listen(PORT, () => {

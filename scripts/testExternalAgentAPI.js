@@ -143,7 +143,7 @@ async function runTests() {
   assert(fwRes.status === 200 && fwData.total >= 10, `Frameworks listed: ${fwData.total} (>= 10 required)`);
 
   // Test 11: Security & Error Handling
-  console.log('\n[11/11] Testing Security & Error Handling Scenarios');
+  console.log('\n[11/16] Testing Security & Error Handling Scenarios');
   const noKeyRes = await fetch(`${BASE_URL}/api/v1/integrations/status`);
   assert(noKeyRes.status === 401, 'Missing API Key returns HTTP 401 Unauthorized');
 
@@ -154,6 +154,79 @@ async function runTests() {
 
   const notFoundRes = await fetch(`${BASE_URL}/api/v1/projects/non_existent_project_id_9999`);
   assert(notFoundRes.status === 404, 'Non-existent project returns HTTP 404 Not Found');
+
+  // Test 12: GET /api/v1/resources (V4 Web Development Resources)
+  console.log('\n[12/16] Testing GET /api/v1/resources');
+  const resListRes = await fetch(`${BASE_URL}/api/v1/resources?limit=10&category=Bootstrap+5+Resources`, {
+    headers: { 'X-API-Key': generatedApiKey },
+  });
+  const resListData = await resListRes.json();
+  assert(resListRes.status === 200, 'GET /resources returns HTTP 200');
+  assert(resListData.success === true, 'Response success is true');
+  assert(resListData.total >= 120, `Bootstrap 5 resources count (${resListData.total}) >= 120`);
+  assert(resListData.results.length === 10, 'Returned 10 items per page');
+  assert(resListData.results[0].category.toLowerCase().includes('bootstrap'), 'Filtered by category');
+
+  // Test 13: POST /api/v1/resources/search (V4 Structured Resource Search)
+  console.log('\n[13/16] Testing POST /api/v1/resources/search');
+  const searchResourceRes = await fetch(`${BASE_URL}/api/v1/resources/search`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-Key': generatedApiKey,
+    },
+    body: JSON.stringify({
+      action: 'search_resources',
+      category: 'UI Component Library',
+      keywords: ['modal', 'dialog'],
+      limit: 3,
+    }),
+  });
+  const searchResourceData = await searchResourceRes.json();
+  assert(searchResourceRes.status === 200, 'POST /resources/search returns HTTP 200');
+  assert(searchResourceData.success === true, 'Response success is true');
+  assert(searchResourceData.total_matches > 0, `Matched ${searchResourceData.total_matches} UI components`);
+  assert(searchResourceData.results[0].files.length > 0, 'Resource includes implementation files');
+
+  // Test 14: GET /api/v1/snippets & GET /api/v1/components
+  console.log('\n[14/16] Testing Convenience Endpoints: /snippets & /components');
+  const [snippetsRes, componentsRes] = await Promise.all([
+    fetch(`${BASE_URL}/api/v1/snippets?limit=5`, { headers: { 'X-API-Key': generatedApiKey } }),
+    fetch(`${BASE_URL}/api/v1/components?limit=5`, { headers: { 'X-API-Key': generatedApiKey } }),
+  ]);
+  const snippetsData = await snippetsRes.json();
+  const componentsData = await componentsRes.json();
+  assert(snippetsRes.status === 200 && snippetsData.snippets.length === 5, 'GET /snippets returned 5 snippets');
+  assert(componentsRes.status === 200 && componentsData.components.length === 5, 'GET /components returned 5 components');
+
+  // Test 15: GET /api/v1/documentation
+  console.log('\n[15/16] Testing GET /api/v1/documentation');
+  const docRes = await fetch(`${BASE_URL}/api/v1/documentation`, {
+    headers: { 'X-API-Key': generatedApiKey },
+  });
+  const docData = await docRes.json();
+  assert(docRes.status === 200, 'GET /documentation returns HTTP 200');
+  assert(docData.success === true && docData.count > 0, `Returned ${docData.count} documentation entries`);
+
+  // Test 16: Permission Scope Enforcement
+  console.log('\n[16/16] Testing Granular Permission Scope Enforcement');
+  // Register restricted key with only 'projects:read'
+  const restrictedKeyRes = await fetch(`${BASE_URL}/api/v1/integrations/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      app_name: 'Restricted Agent',
+      permissions: ['projects:read'],
+    }),
+  });
+  const restrictedData = await restrictedKeyRes.json();
+  const restrictedKey = restrictedData.integration.api_key;
+
+  // Attempt to access /download with restricted key (should return 403 Forbidden)
+  const forbiddenRes = await fetch(`${BASE_URL}/api/v1/projects/${targetId}/download`, {
+    headers: { 'X-API-Key': restrictedKey },
+  });
+  assert(forbiddenRes.status === 403, 'Restricted key lacks downloads:read scope and is rejected with HTTP 403 Forbidden');
 
   console.log('\n====================================================');
   console.log(`  TEST RESULTS: ${passed} PASSED | ${failed} FAILED`);

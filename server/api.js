@@ -91,6 +91,33 @@ function authenticateApiKey(req, res, next) {
 
 router.use(authenticateApiKey);
 
+// Middleware: Enforce Granular Permission Scopes for API Key Callers
+function requirePermission(permission) {
+  return (req, res, next) => {
+    if (req.agent) {
+      const perms = req.agent.permissions || [];
+      const hasPermission =
+        perms.includes(permission) ||
+        perms.includes('*') ||
+        perms.includes('all') ||
+        (permission === 'projects:read' && perms.includes('read:projects')) ||
+        (permission === 'files:read' && perms.includes('read:files')) ||
+        (permission === 'downloads:read' && perms.includes('download:projects')) ||
+        (permission === 'resources:read' && (perms.includes('projects:read') || perms.includes('read:projects')));
+
+      if (!hasPermission) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: API key lacks required scope '${permission}'.`,
+          required_scope: permission,
+          granted_scopes: perms,
+        });
+      }
+    }
+    next();
+  };
+}
+
 // Telemetry Logging Helper
 function logRequest(req, res, statusCode, durationMs) {
   try {
@@ -130,13 +157,16 @@ function logRequest(req, res, statusCode, durationMs) {
 // -----------------------------------------------------------------------------
 router.get('/health', (req, res) => {
   const projectCount = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
+  const webResourceCount = db.prepare("SELECT count(*) as count FROM projects WHERE id LIKE 'mrk_res_%'").get()?.count || 0;
   res.json({
     status: 'ONLINE',
     service: 'MR K CODE LIBRARY REST API',
-    version: '3.0.0',
-    mode: 'PRODUCTION_PLATFORM',
+    version: '4.0.0',
+    mode: 'PRODUCTION_RESOURCE_PLATFORM',
     database: 'SQLITE_LIBSQL_COMPATIBLE',
+    total_verified_records: projectCount,
     total_verified_projects: projectCount,
+    web_development_resources: webResourceCount,
     timestamp: new Date().toISOString(),
   });
 });
@@ -146,10 +176,14 @@ router.get('/health', (req, res) => {
 // -----------------------------------------------------------------------------
 router.get('/stats', (req, res) => {
   const start = performance.now();
-  const totalProjects = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
+  const totalRecords = db.prepare('SELECT count(*) as count FROM projects').get()?.count || 0;
   const totalFiles = db.prepare('SELECT count(*) as count FROM project_files').get()?.count || 0;
   const totalIntegrations = db.prepare('SELECT count(*) as count FROM integrations').get()?.count || 0;
   const totalRequests = db.prepare('SELECT count(*) as count FROM api_request_logs').get()?.count || 0;
+
+  const totalSnippets = db.prepare("SELECT count(*) as count FROM projects WHERE resource_type = 'snippet'").get()?.count || 0;
+  const totalComponents = db.prepare("SELECT count(*) as count FROM projects WHERE resource_type = 'component'").get()?.count || 0;
+  const totalProjects = db.prepare("SELECT count(*) as count FROM projects WHERE resource_type = 'project' OR resource_type IS NULL").get()?.count || 0;
 
   const languages = db.prepare('SELECT language, count(*) as count FROM projects GROUP BY language ORDER BY count DESC').all();
   const categories = db.prepare('SELECT category, count(*) as count FROM projects GROUP BY category ORDER BY count DESC').all();
@@ -159,7 +193,10 @@ router.get('/stats', (req, res) => {
 
   res.json({
     success: true,
+    total_records: totalRecords,
     total_projects: totalProjects,
+    total_components: totalComponents,
+    total_snippets: totalSnippets,
     total_files: totalFiles,
     total_integrations: totalIntegrations,
     total_api_requests: totalRequests,
@@ -170,9 +207,234 @@ router.get('/stats', (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
+// V4 UNIFIED ENDPOINT: GET /api/v1/resources
+// -----------------------------------------------------------------------------
+router.get('/resources', requirePermission('resources:read'), (req, res) => {
+  const start = performance.now();
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
+  const offset = (page - 1) * limit;
+
+  const { category, subcategory, language, framework, type, search, difficulty, sort } = req.query;
+
+  let whereClauses = [];
+  let params = [];
+
+  if (type && type !== 'all') {
+    whereClauses.push('LOWER(resource_type) = LOWER(?)');
+    params.push(type);
+  }
+
+  if (category && category !== 'all') {
+    const cleanCat = category.toLowerCase().replace(/resources|components|suite/g, '').trim();
+    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?) OR LOWER(category) LIKE ? OR LOWER(?) LIKE \'%\' || LOWER(category) || \'%\')');
+    params.push(category, category, `%${cleanCat}%`, category);
+  }
+
+  if (subcategory && subcategory !== 'all') {
+    whereClauses.push('(LOWER(subcategory) = LOWER(?) OR LOWER(subcategory_id) = LOWER(?))');
+    params.push(subcategory, subcategory);
+  }
+
+  if (language && language !== 'all') {
+    whereClauses.push('(LOWER(language) = LOWER(?) OR LOWER(language_id) = LOWER(?))');
+    params.push(language, language);
+  }
+
+  if (framework && framework !== 'all') {
+    whereClauses.push('LOWER(framework) LIKE ?');
+    params.push(`%${framework.toLowerCase()}%`);
+  }
+
+  if (difficulty && difficulty !== 'all') {
+    whereClauses.push('LOWER(difficulty) = LOWER(?)');
+    params.push(difficulty);
+  }
+
+  if (search && search.trim() !== '') {
+    const term = `%${search.toLowerCase().trim()}%`;
+    whereClauses.push('(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(keywords) LIKE ? OR LOWER(tags) LIKE ?)');
+    params.push(term, term, term, term);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+  let orderBy = 'stars DESC';
+  if (sort === 'newest') orderBy = 'created_at DESC';
+  if (sort === 'views') orderBy = 'views DESC';
+  if (sort === 'title') orderBy = 'title ASC';
+
+  const countRow = db.prepare(`SELECT count(*) as total FROM projects ${whereSql}`).get(...params);
+  const total = countRow ? countRow.total : 0;
+
+  const rows = db.prepare(`SELECT * FROM projects ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`).all(...params, limit, offset);
+
+  const durationMs = Math.round(performance.now() - start);
+  logRequest(req, res, 200, durationMs);
+
+  res.json({
+    success: true,
+    page,
+    limit,
+    total,
+    total_pages: Math.ceil(total / limit) || 1,
+    latency_ms: durationMs,
+    results: rows.map(r => ({
+      id: r.id,
+      title: r.title,
+      slug: r.slug,
+      category: r.category,
+      subcategory: r.subcategory,
+      resource_type: r.resource_type || 'project',
+      language: r.language,
+      framework: r.framework,
+      difficulty: r.difficulty,
+      description: r.description,
+      is_preview_ready: Boolean(r.is_preview_ready),
+      is_customizable: Boolean(r.is_customizable),
+      stars: r.stars,
+      created_at: r.created_at,
+    })),
+  });
+});
+
+// -----------------------------------------------------------------------------
+// V4 UNIFIED ENDPOINT: POST /api/v1/resources/search (External AI Agents)
+// -----------------------------------------------------------------------------
+router.post('/resources/search', requirePermission('resources:read'), (req, res) => {
+  const start = performance.now();
+  const { action, category, subcategory, language, framework, type, keywords, search, difficulty, limit = 10 } = req.body;
+
+  let whereClauses = [];
+  let params = [];
+
+  if (type && type !== 'all') {
+    whereClauses.push('LOWER(resource_type) = LOWER(?)');
+    params.push(type);
+  }
+
+  if (category && category !== 'all') {
+    const cleanCat = category.toLowerCase().replace(/resources|components|suite/g, '').trim();
+    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?) OR LOWER(category) LIKE ? OR LOWER(?) LIKE \'%\' || LOWER(category) || \'%\')');
+    params.push(category, category, `%${cleanCat}%`, category);
+  }
+
+  if (subcategory && subcategory !== 'all') {
+    whereClauses.push('(LOWER(subcategory) = LOWER(?) OR LOWER(subcategory_id) = LOWER(?))');
+    params.push(subcategory, subcategory);
+  }
+
+  if (language && language !== 'all') {
+    whereClauses.push('(LOWER(language) = LOWER(?) OR LOWER(language_id) = LOWER(?))');
+    params.push(language, language);
+  }
+
+  if (framework && framework !== 'all') {
+    whereClauses.push('LOWER(framework) LIKE ?');
+    params.push(`%${framework.toLowerCase()}%`);
+  }
+
+  if (difficulty && difficulty !== 'all') {
+    whereClauses.push('LOWER(difficulty) = LOWER(?)');
+    params.push(difficulty);
+  }
+
+  const searchWords = [];
+  if (search && String(search).trim()) searchWords.push(search);
+  if (keywords) {
+    if (Array.isArray(keywords)) searchWords.push(...keywords);
+    else searchWords.push(keywords);
+  }
+
+  if (searchWords.length > 0) {
+    const kwClauses = [];
+    for (const kw of searchWords) {
+      if (kw && String(kw).trim()) {
+        const term = `%${String(kw).toLowerCase().trim()}%`;
+        kwClauses.push('(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(keywords) LIKE ? OR LOWER(tags) LIKE ?)');
+        params.push(term, term, term, term);
+      }
+    }
+    if (kwClauses.length > 0) {
+      whereClauses.push(`(${kwClauses.join(' OR ')})`);
+    }
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+  const rows = db.prepare(`SELECT * FROM projects ${whereSql} ORDER BY stars DESC LIMIT ?`).all(...params, Math.min(50, limit));
+
+  const results = rows.map((p) => {
+    const files = db.prepare('SELECT path, name, content, language, size FROM project_files WHERE project_id = ?').all(p.id);
+    return {
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      category: p.category,
+      subcategory: p.subcategory,
+      resource_type: p.resource_type || 'project',
+      language: p.language,
+      framework: p.framework,
+      difficulty: p.difficulty,
+      description: p.description,
+      is_preview_ready: Boolean(p.is_preview_ready),
+      is_customizable: Boolean(p.is_customizable),
+      dependencies: JSON.parse(p.dependencies || '{}'),
+      installation: JSON.parse(p.installation || '[]'),
+      execution: JSON.parse(p.execution || '[]'),
+      readme: p.readme,
+      tags: JSON.parse(p.tags || '[]'),
+      stars: p.stars,
+      files,
+    };
+  });
+
+  const durationMs = Math.round(performance.now() - start);
+  logRequest(req, res, 200, durationMs);
+
+  res.json({
+    success: true,
+    action: action || 'search_resources',
+    total_matches: results.length,
+    latency_ms: durationMs,
+    results,
+  });
+});
+
+// -----------------------------------------------------------------------------
+// V4 FILTERED CONVENIENCE ENDPOINTS: GET /api/v1/snippets & /components
+// -----------------------------------------------------------------------------
+router.get('/snippets', requirePermission('snippets:read'), (req, res) => {
+  const limit = Math.min(100, parseInt(req.query.limit) || 20);
+  const rows = db.prepare("SELECT id, title, slug, category, subcategory, language, framework, description FROM projects WHERE resource_type = 'snippet' ORDER BY stars DESC LIMIT ?").all(limit);
+  res.json({ success: true, count: rows.length, snippets: rows });
+});
+
+router.get('/components', requirePermission('components:read'), (req, res) => {
+  const limit = Math.min(100, parseInt(req.query.limit) || 20);
+  const rows = db.prepare("SELECT id, title, slug, category, subcategory, language, framework, description FROM projects WHERE resource_type = 'component' OR category = 'UI Component Library' ORDER BY stars DESC LIMIT ?").all(limit);
+  res.json({ success: true, count: rows.length, components: rows });
+});
+
+// -----------------------------------------------------------------------------
+// V4 DOCUMENTATION: GET /api/v1/documentation
+// -----------------------------------------------------------------------------
+router.get('/documentation', requirePermission('documentation:read'), (req, res) => {
+  const docs = db.prepare("SELECT id, title, slug, readme FROM projects WHERE category = 'Development Resources' LIMIT 30").all();
+  res.json({
+    success: true,
+    count: docs.length,
+    documentation: docs.map(d => ({
+      id: d.id,
+      title: d.title,
+      content: d.readme,
+    })),
+  });
+});
+
+// -----------------------------------------------------------------------------
 // 1. GET /api/v1/projects - Paginated list of projects with advanced multi-filters
 // -----------------------------------------------------------------------------
-router.get('/projects', (req, res) => {
+router.get('/projects', requirePermission('projects:read'), (req, res) => {
   const start = performance.now();
   const page = Math.max(1, parseInt(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
@@ -189,8 +451,9 @@ router.get('/projects', (req, res) => {
   }
 
   if (category && category !== 'all') {
-    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?))');
-    params.push(category, category);
+    const cleanCat = category.toLowerCase().replace(/resources|components|suite/g, '').trim();
+    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?) OR LOWER(category) LIKE ? OR LOWER(?) LIKE \'%\' || LOWER(category) || \'%\')');
+    params.push(category, category, `%${cleanCat}%`, category);
   }
 
   if (subcategory && subcategory !== 'all') {
@@ -281,7 +544,7 @@ router.get('/projects', (req, res) => {
 // -----------------------------------------------------------------------------
 // 2. GET /api/v1/projects/:id - Full details of a project
 // -----------------------------------------------------------------------------
-router.get('/projects/:id', (req, res) => {
+router.get('/projects/:id', requirePermission('projects:read'), (req, res) => {
   const start = performance.now();
   const id = req.params.id;
 
@@ -330,7 +593,7 @@ router.get('/projects/:id', (req, res) => {
 // -----------------------------------------------------------------------------
 // 3. POST /api/v1/projects/search - Structured search endpoint for External AI Agents
 // -----------------------------------------------------------------------------
-router.post('/projects/search', (req, res) => {
+router.post('/projects/search', requirePermission('projects:read'), (req, res) => {
   const start = performance.now();
   const { action, language, category, subcategory, keywords, framework, difficulty, design_style, color_theme, limit = 5 } = req.body;
 
@@ -343,8 +606,9 @@ router.post('/projects/search', (req, res) => {
   }
 
   if (category && category !== 'all') {
-    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?))');
-    params.push(category, category);
+    const cleanCat = category.toLowerCase().replace(/resources|components|suite/g, '').trim();
+    whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?) OR LOWER(category) LIKE ? OR LOWER(?) LIKE \'%\' || LOWER(category) || \'%\')');
+    params.push(category, category, `%${cleanCat}%`, category);
   }
 
   if (subcategory && subcategory !== 'all') {
@@ -425,7 +689,7 @@ router.post('/projects/search', (req, res) => {
 // -----------------------------------------------------------------------------
 // 4. GET /api/v1/projects/:id/files - Retrieve source files for project
 // -----------------------------------------------------------------------------
-router.get('/projects/:id/files', (req, res) => {
+router.get('/projects/:id/files', requirePermission('files:read'), (req, res) => {
   const start = performance.now();
   const id = req.params.id;
 
@@ -453,7 +717,7 @@ router.get('/projects/:id/files', (req, res) => {
 // -----------------------------------------------------------------------------
 // 4b. GET /api/v1/projects/:id/preview - Retrieve isolated HTML preview runtime
 // -----------------------------------------------------------------------------
-router.get('/projects/:id/preview', (req, res) => {
+router.get('/projects/:id/preview', requirePermission('previews:read'), (req, res) => {
   const start = performance.now();
   const id = req.params.id;
 
@@ -528,7 +792,7 @@ router.get('/projects/:id/customization-schema', (req, res) => {
 // -----------------------------------------------------------------------------
 // 5. GET /api/v1/projects/:id/download - Stream native ZIP archive
 // -----------------------------------------------------------------------------
-router.get('/projects/:id/download', async (req, res) => {
+router.get('/projects/:id/download', requirePermission('downloads:read'), async (req, res) => {
   const start = performance.now();
   const id = req.params.id;
 
@@ -577,7 +841,7 @@ router.get('/projects/:id/download', async (req, res) => {
 // -----------------------------------------------------------------------------
 // 6. GET /api/v1/languages - List supported languages
 // -----------------------------------------------------------------------------
-router.get('/languages', (req, res) => {
+router.get('/languages', requirePermission('languages:read'), (req, res) => {
   const rows = db.prepare('SELECT language, language_id, count(*) as count FROM projects GROUP BY language, language_id ORDER BY count DESC').all();
   res.json({
     success: true,
@@ -593,7 +857,7 @@ router.get('/languages', (req, res) => {
 // -----------------------------------------------------------------------------
 // 7. GET /api/v1/categories - List categories
 // -----------------------------------------------------------------------------
-router.get('/categories', (req, res) => {
+router.get('/categories', requirePermission('categories:read'), (req, res) => {
   const rows = db.prepare('SELECT category, category_id, count(*) as count FROM projects GROUP BY category, category_id ORDER BY count DESC').all();
   res.json({
     success: true,
@@ -609,7 +873,7 @@ router.get('/categories', (req, res) => {
 // -----------------------------------------------------------------------------
 // 8. GET /api/v1/frameworks - List frameworks
 // -----------------------------------------------------------------------------
-router.get('/frameworks', (req, res) => {
+router.get('/frameworks', requirePermission('categories:read'), (req, res) => {
   const rows = db.prepare("SELECT framework, language, count(*) as count FROM projects WHERE framework IS NOT NULL AND framework != '' GROUP BY framework, language ORDER BY count DESC").all();
   res.json({
     success: true,
@@ -638,8 +902,22 @@ router.post('/integrations/register', (req, res) => {
   const apiKeyDisplay = `${rawApiKey.substring(0, 12)}••••••••••••${rawApiKey.substring(rawApiKey.length - 4)}`;
   const integrationId = `integ_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
-  const validPermissions = ['projects:read', 'files:read', 'downloads:read', 'languages:read', 'categories:read', 'stats:read'];
-  const perms = Array.isArray(permissions) ? permissions.filter(p => validPermissions.includes(p)) : validPermissions;
+  const validPermissions = [
+    'projects:read',
+    'resources:read',
+    'snippets:read',
+    'components:read',
+    'files:read',
+    'downloads:read',
+    'previews:read',
+    'categories:read',
+    'documentation:read',
+    'languages:read',
+    'stats:read',
+  ];
+  const perms = Array.isArray(permissions) && permissions.length > 0
+    ? permissions.filter(p => validPermissions.includes(p))
+    : validPermissions;
 
   let expiresAt = null;
   if (expires_in_days && Number(expires_in_days) > 0) {
@@ -715,18 +993,20 @@ router.get('/integrations/status', (req, res) => {
 // -----------------------------------------------------------------------------
 // 11. ADMIN API KEY MANAGEMENT ENDPOINTS
 // -----------------------------------------------------------------------------
-router.get('/admin/keys', (req, res) => {
+router.get(['/admin/keys', '/admin/integrations'], (req, res) => {
   const keys = db.prepare('SELECT id, app_name, client_id, api_key_display, contact_email, description, permissions, status, total_requests, rate_limit, expires_at, last_active_at, created_at FROM integrations ORDER BY created_at DESC').all();
+  const mapped = keys.map(k => ({
+    ...k,
+    permissions: JSON.parse(k.permissions || '[]'),
+  }));
   res.json({
     success: true,
-    keys: keys.map(k => ({
-      ...k,
-      permissions: JSON.parse(k.permissions || '[]'),
-    })),
+    keys: mapped,
+    integrations: mapped,
   });
 });
 
-router.put('/admin/keys/:id/toggle', (req, res) => {
+router.put(['/admin/keys/:id/toggle', '/admin/integrations/:id/toggle'], (req, res) => {
   const { id } = req.params;
   const current = db.prepare('SELECT status FROM integrations WHERE id = ?').get(id);
   if (!current) return res.status(404).json({ success: false, error: 'Key not found' });
@@ -736,7 +1016,7 @@ router.put('/admin/keys/:id/toggle', (req, res) => {
   res.json({ success: true, status: newStatus });
 });
 
-router.post('/admin/keys/:id/regenerate', (req, res) => {
+router.post(['/admin/keys/:id/regenerate', '/admin/integrations/:id/regenerate'], (req, res) => {
   const { id } = req.params;
   const existing = db.prepare('SELECT * FROM integrations WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ success: false, error: 'Key not found' });
@@ -759,7 +1039,7 @@ router.post('/admin/keys/:id/regenerate', (req, res) => {
   });
 });
 
-router.delete('/admin/keys/:id', (req, res) => {
+router.delete(['/admin/keys/:id', '/admin/integrations/:id'], (req, res) => {
   const { id } = req.params;
   db.prepare('DELETE FROM integrations WHERE id = ?').run(id);
   res.json({ success: true, message: 'API Key revoked and permanently deleted' });

@@ -1,5 +1,5 @@
 // scripts/reseedDb.js
-// Seeds all 1,540 projects including 540 Web Development 2.0 projects into SQLite
+// Seeds all 2,430 projects and resources into SQLite database
 
 import fs from 'fs';
 import path from 'path';
@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 const jsonPath = path.resolve(__dirname, '../src/data/projectsData.json');
 const projects = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 
-console.log(`[RESEED] Seeding all ${projects.length} projects into SQLite...`);
+console.log(`[RESEED] Seeding all ${projects.length} records into SQLite...`);
 
 const insertProjectStmt = db.prepare(`
   INSERT OR REPLACE INTO projects (
@@ -21,14 +21,14 @@ const insertProjectStmt = db.prepare(`
     difficulty, description, full_description, folder_structure,
     readme, stars, forks, views, dependencies, installation, execution,
     tags, keywords, preview_html, customization_schema, is_preview_ready, is_customizable,
-    author_name, author_role, created_at, updated_at
+    resource_type, author_name, author_role, created_at, updated_at
   ) VALUES (
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?
+    ?, ?, ?, ?, ?
   )
 `);
 
@@ -70,8 +70,9 @@ for (const p of projects) {
     p.customizationSchema ? JSON.stringify(p.customizationSchema) : '',
     p.isPreviewReady ? 1 : 0,
     p.isCustomizable ? 1 : 0,
-    p.author?.name || 'MR K Web Team',
-    p.author?.role || 'Core Maintainer',
+    p.resourceType || 'project',
+    p.author?.name || 'MR K Resource Engineering',
+    p.author?.role || 'Staff Engineer',
     p.createdAt || new Date().toISOString(),
     p.updatedAt || new Date().toISOString()
   );
@@ -92,6 +93,6 @@ for (const p of projects) {
   count++;
 }
 
-console.log(`[RESEED SUCCESS] Stored ${count} projects in database.`);
+console.log(`[RESEED SUCCESS] Stored ${count} projects and resources in database.`);
 const check = db.prepare('SELECT count(*) as c FROM projects').get();
-console.log(`[DB VERIFIED] Total projects in DB: ${check.c}`);
+console.log(`[DB VERIFIED] Total records in DB: ${check.c}`);
