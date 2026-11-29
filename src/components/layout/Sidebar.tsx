@@ -31,9 +31,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const navItems = [
     { name: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
-    { name: 'Code Library', to: '/library', icon: Library, badge: `${projects.length || 520}` },
+    { name: 'Code Library', to: '/library', icon: Library, badge: `${projects.length || '1,400+'}` },
+    { name: 'Web Dev & Auth UI', to: '/library/web-development', icon: Globe, highlight: true, badge: '400+' },
     { name: 'Projects Showcase', to: '/projects', icon: Layers },
-    { name: 'Agent API Docs', to: '/api-docs', icon: Globe, highlight: true },
+    { name: 'Agent API Docs', to: '/api-docs', icon: Terminal },
     { name: 'Agent Integrations', to: '/integrations', icon: Key },
     { name: 'API Playground', to: '/playground', icon: PlaySquare },
     { name: 'My Workspace', to: '/workspace', icon: Briefcase },

@@ -178,7 +178,7 @@ router.get('/projects', (req, res) => {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
   const offset = (page - 1) * limit;
 
-  const { language, category, difficulty, search, framework, tag, sort } = req.query;
+  const { language, category, subcategory, difficulty, search, framework, tag, design_style, color_theme, sort } = req.query;
 
   let whereClauses = [];
   let params = [];
@@ -191,6 +191,21 @@ router.get('/projects', (req, res) => {
   if (category && category !== 'all') {
     whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?))');
     params.push(category, category);
+  }
+
+  if (subcategory && subcategory !== 'all') {
+    whereClauses.push('(LOWER(subcategory) = LOWER(?) OR LOWER(subcategory_id) = LOWER(?))');
+    params.push(subcategory, subcategory);
+  }
+
+  if (design_style && design_style !== 'all') {
+    whereClauses.push('LOWER(design_style) = LOWER(?)');
+    params.push(design_style);
+  }
+
+  if (color_theme && color_theme !== 'all') {
+    whereClauses.push('LOWER(color_theme) = LOWER(?)');
+    params.push(color_theme);
   }
 
   if (difficulty && difficulty !== 'all') {
@@ -232,9 +247,13 @@ router.get('/projects', (req, res) => {
     slug: p.slug,
     category: p.category,
     categoryId: p.category_id,
+    subcategory: p.subcategory,
+    subcategoryId: p.subcategory_id,
     language: p.language,
     languageId: p.language_id,
     framework: p.framework,
+    designStyle: p.design_style,
+    colorTheme: p.color_theme,
     difficulty: p.difficulty,
     description: p.description,
     stars: p.stars,
@@ -313,7 +332,7 @@ router.get('/projects/:id', (req, res) => {
 // -----------------------------------------------------------------------------
 router.post('/projects/search', (req, res) => {
   const start = performance.now();
-  const { action, language, category, keywords, framework, difficulty, limit = 5 } = req.body;
+  const { action, language, category, subcategory, keywords, framework, difficulty, design_style, color_theme, limit = 5 } = req.body;
 
   let whereClauses = [];
   let params = [];
@@ -326,6 +345,21 @@ router.post('/projects/search', (req, res) => {
   if (category && category !== 'all') {
     whereClauses.push('(LOWER(category) = LOWER(?) OR LOWER(category_id) = LOWER(?))');
     params.push(category, category);
+  }
+
+  if (subcategory && subcategory !== 'all') {
+    whereClauses.push('(LOWER(subcategory) = LOWER(?) OR LOWER(subcategory_id) = LOWER(?))');
+    params.push(subcategory, subcategory);
+  }
+
+  if (design_style && design_style !== 'all') {
+    whereClauses.push('LOWER(design_style) = LOWER(?)');
+    params.push(design_style);
+  }
+
+  if (color_theme && color_theme !== 'all') {
+    whereClauses.push('LOWER(color_theme) = LOWER(?)');
+    params.push(color_theme);
   }
 
   if (difficulty && difficulty !== 'all') {

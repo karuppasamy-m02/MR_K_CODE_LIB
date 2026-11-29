@@ -8,6 +8,7 @@ import { Layout } from './components/layout/Layout';
 import { LandingPage } from './pages/LandingPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { CodeLibraryPage } from './pages/CodeLibraryPage';
+import { WebDevelopmentLibraryPage } from './pages/WebDevelopmentLibraryPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { AgentDocsPage } from './pages/AgentDocsPage';
 import { AgentIntegrationsPage } from './pages/AgentIntegrationsPage';
@@ -51,6 +52,7 @@ export default function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/library" element={<CodeLibraryPage />} />
+          <Route path="/library/web-development" element={<WebDevelopmentLibraryPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/api-docs" element={<AgentDocsPage />} />
           <Route path="/integrations" element={<AgentIntegrationsPage />} />
